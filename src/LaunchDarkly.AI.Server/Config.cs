@@ -111,7 +111,7 @@ namespace LaunchDarkly.AI.Server
                 variables,
                 context,
                 trackData,
-                handler.EffectiveCaptureContent ? ToJsonElement(value) : null);
+                handler.EffectiveCaptureContent ? ConfigParser.ToJsonElement(value) : null);
 
             var request = new HandlerRequest(config)
             {
@@ -231,12 +231,6 @@ namespace LaunchDarkly.AI.Server
             {
                 SdkLog.Logger.Warn("Could not track a tool call: {0}", e.Message);
             }
-        }
-
-        private static JsonElement ToJsonElement(LdValue value)
-        {
-            using var document = JsonDocument.Parse(value.ToJsonString());
-            return document.RootElement.Clone();
         }
     }
 

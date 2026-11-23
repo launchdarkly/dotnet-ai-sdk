@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Text.Json;
 using LaunchDarkly.Sdk;
 
@@ -133,8 +134,74 @@ namespace LaunchDarkly.AI.Server.Internal
                 throw NotFound(key);
             }
 
-            using var document = JsonDocument.Parse(variation.ToJsonString());
+            return ToJsonElement(variation);
+        }
+
+        /// <summary>
+        /// A flag value as JSON. A number that is not finite is written as null: the client reads a
+        /// flag number that overflows a double (1e400) as infinity, which JSON cannot carry and on
+        /// which <see cref="LdValue.ToJsonString"/> throws. Null reads as absent or invalid, like any
+        /// other unusable value, so the rest of the value is still read.
+        /// </summary>
+        /// <param name="value">The flag value.</param>
+        /// <returns>The value as JSON.</returns>
+        internal static JsonElement ToJsonElement(LdValue value)
+        {
+            var buffer = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(buffer))
+            {
+                WriteJson(writer, value);
+            }
+
+            using var document = JsonDocument.Parse(buffer.ToArray());
             return document.RootElement.Clone();
+        }
+
+        private static void WriteJson(Utf8JsonWriter writer, LdValue value)
+        {
+            switch (value.Type)
+            {
+                case LdValueType.Bool:
+                    writer.WriteBooleanValue(value.AsBool);
+                    break;
+                case LdValueType.Number:
+                    var number = value.AsDouble;
+                    if (double.IsNaN(number) || double.IsInfinity(number))
+                    {
+                        writer.WriteNullValue();
+                    }
+                    else
+                    {
+                        writer.WriteNumberValue(number);
+                    }
+
+                    break;
+                case LdValueType.String:
+                    writer.WriteStringValue(value.AsString);
+                    break;
+                case LdValueType.Array:
+                    writer.WriteStartArray();
+                    foreach (var item in value.List)
+                    {
+                        WriteJson(writer, item);
+                    }
+
+                    writer.WriteEndArray();
+                    break;
+                case LdValueType.Object:
+                    writer.WriteStartObject();
+                    foreach (var entry in value.Dictionary)
+                    {
+                        writer.WritePropertyName(entry.Key);
+                        WriteJson(writer, entry.Value);
+                    }
+
+                    writer.WriteEndObject();
+                    break;
+                default:
+                    writer.WriteNullValue();
+                    break;
+            }
         }
 
         private static VariationMeta ParseMeta(JsonElement meta)

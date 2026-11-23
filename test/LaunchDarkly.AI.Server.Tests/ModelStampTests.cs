@@ -112,6 +112,7 @@ namespace LaunchDarkly.AI.Server.Tests
         [InlineData("\"3.0\"", null)]
         [InlineData("9223372036854775808", null)]
         [InlineData("1e300", null)]
+        [InlineData("1e400", null)]
         public async Task DotNetCoercionCases(string rawVersion, long? expected)
         {
             var response = await InvokeWithMeta("my-model", JsonNode.Parse(rawVersion));

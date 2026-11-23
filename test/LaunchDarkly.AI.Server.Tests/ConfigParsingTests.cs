@@ -46,6 +46,17 @@ namespace LaunchDarkly.AI.Server.Tests
             Assert.Equal(Fixtures.ConfigKey, result.Config.Key);
         }
 
+        // 1e400 overflows a double, so the LaunchDarkly client holds it as infinity, which JSON
+        // cannot carry. The config is still read, with that value as null.
+        [Fact]
+        public async Task NumberThatOverflowsADoubleIsReadAsNull()
+        {
+            var result = await ParseAsync(j => j["model"]!["parameters"] = System.Text.Json.Nodes.JsonNode.Parse("{\"temperature\": 1e400, \"top_p\": 0.5}"));
+            AssertValid(result);
+            Assert.Equal(System.Text.Json.JsonValueKind.Null, result.Config!.Model.Parameters!["temperature"].ValueKind);
+            Assert.Equal(0.5, result.Config.Model.Parameters["top_p"].GetDouble());
+        }
+
         [Fact]
         public async Task ValidWithMessages()
         {
