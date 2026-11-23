@@ -104,9 +104,13 @@ namespace LaunchDarkly.AI.Server.Internal
             return false;
         }
 
+        // -2^63 and 2^63, both exact as doubles.
+        private const double LongMinAsDouble = -9223372036854775808.0;
+        private const double LongMaxPlusOneAsDouble = 9223372036854775808.0;
+
         /// <summary>
         /// Reads a count from any numeric type, a numeric JSON value or a numeric string.
-        /// Anything else, and a value that is not finite, is zero.
+        /// Anything else, and a value that is not finite or is out of <see cref="long"/> range, is zero.
         /// </summary>
         /// <param name="value">The raw count.</param>
         /// <returns>The count, truncated to a whole number.</returns>
@@ -127,7 +131,12 @@ namespace LaunchDarkly.AI.Server.Internal
                         return whole;
                     }
 
-                    number = element.GetDouble();
+                    // TryGetDouble never throws, where GetDouble can on .NET Framework (1e400).
+                    if (!element.TryGetDouble(out number))
+                    {
+                        return 0;
+                    }
+
                     break;
                 case string text:
                     if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out number))
@@ -153,7 +162,10 @@ namespace LaunchDarkly.AI.Server.Internal
                     return 0;
             }
 
-            if (double.IsNaN(number) || double.IsInfinity(number) || number < long.MinValue || number > long.MaxValue)
+            // long.MaxValue rounds up to 2^63 as a double, so the range is checked against the exact
+            // bounds -2^63 (in range) and 2^63 (out of range); comparing with long.MaxValue would let
+            // 2^63 through to an overflowing cast.
+            if (double.IsNaN(number) || double.IsInfinity(number) || number < LongMinAsDouble || number >= LongMaxPlusOneAsDouble)
             {
                 return 0;
             }

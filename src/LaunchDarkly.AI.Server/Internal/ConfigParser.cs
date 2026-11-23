@@ -98,7 +98,12 @@ namespace LaunchDarkly.AI.Server.Internal
                         return integer;
                     }
 
-                    number = value.GetDouble();
+                    // TryGetDouble never throws, where GetDouble can on .NET Framework (1e400).
+                    if (!value.TryGetDouble(out number))
+                    {
+                        return null;
+                    }
+
                     break;
                 case JsonValueKind.String:
                     // Integer text only, so "3" and " 3 " are versions and "3.0" and "1.5" are not.

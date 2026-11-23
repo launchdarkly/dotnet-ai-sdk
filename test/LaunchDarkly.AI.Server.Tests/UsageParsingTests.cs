@@ -93,5 +93,22 @@ namespace LaunchDarkly.AI.Server.Tests
         [Fact]
         public async Task NumericTypesOtherThanIntAreRead() =>
             AssertCounts(await UsageOf(("input_tokens", 10L), ("output_tokens", 5.0)), 10, 5);
+
+        // 2^63 is one past long.MaxValue, and (double)long.MaxValue rounds up to it, so a range
+        // check against long.MaxValue lets it through to an overflowing cast. 1e400 overflows a
+        // double: .NET Framework's GetDouble throws on it. Each reads as zero, like any other count
+        // that is not a usable number.
+        public static TheoryData<object> OutOfRangeCounts() => new TheoryData<object>
+        {
+            "9223372036854775808",
+            9223372036854775808.0,
+            System.Text.Json.JsonDocument.Parse("9223372036854775808").RootElement.Clone(),
+            System.Text.Json.JsonDocument.Parse("1e400").RootElement.Clone(),
+        };
+
+        [Theory]
+        [MemberData(nameof(OutOfRangeCounts))]
+        public async Task OutOfRangeCountsReadAsZero(object count) =>
+            AssertCounts(await UsageOf(("input_tokens", count), ("output_tokens", 5)), 0, 5);
     }
 }
