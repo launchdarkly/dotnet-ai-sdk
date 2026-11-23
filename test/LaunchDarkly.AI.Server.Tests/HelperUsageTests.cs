@@ -148,6 +148,29 @@ namespace LaunchDarkly.AI.Server.Tests
             Assert.Empty(fake.Events(SdkUsage));
         }
 
+        // Track is the application's client code, so it runs with no SDK lock held: a client whose
+        // Track waits on another thread that reports helper usage does not deadlock it.
+        [Fact]
+        public void TrackRunsWithoutTheReporterLock()
+        {
+            var fake = UseFakeClient();
+            Task? other = null;
+            var otherFinished = false;
+            fake.OnTrack = name =>
+            {
+                if (name == SdkUsage && other == null)
+                {
+                    other = Task.Run(() => LdAi.ReportUsage("test.otherHelper"));
+                    otherFinished = other.Wait(TimeSpan.FromSeconds(2));
+                }
+            };
+
+            LdAi.CreateHandler(new ProvidesFor("OpenAI", HandlerModes.Messages), (_, _) => Task.FromResult(new HandlerResult()));
+
+            Assert.NotNull(other);
+            Assert.True(otherFinished, "A usage report from another thread waited for a Track call to return.");
+        }
+
         [Fact]
         public async Task ThrowingTrackDoesNotFailTheHelperAndIsNotRetried()
         {

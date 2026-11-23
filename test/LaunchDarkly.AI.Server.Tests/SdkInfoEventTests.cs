@@ -131,6 +131,29 @@ namespace LaunchDarkly.AI.Server.Tests
             Assert.Single(InfoFor(Assert.Single(Built), "LaunchDarkly.AI.Server"));
         }
 
+        // Track is the application's client code, so it runs with no SDK lock held: a client whose
+        // Track waits on another thread that reports to the SDK does not deadlock it.
+        [Fact]
+        public async Task TrackRunsWithoutTheReporterLock()
+        {
+            var fake = new FakeLdClient();
+            Task? other = null;
+            var otherFinished = false;
+            fake.OnTrack = name =>
+            {
+                if (name == SdkInfo && other == null)
+                {
+                    other = Task.Run(() => LdAi.InitClientAsync(fake));
+                    otherFinished = other.Wait(TimeSpan.FromSeconds(2));
+                }
+            };
+
+            await LdAi.InitClientAsync(fake);
+
+            Assert.NotNull(other);
+            Assert.True(otherFinished, "A report from another thread waited for a Track call to return.");
+        }
+
         [Fact]
         public async Task ThrowingTrackDoesNotFailInitAndIsNotRetried()
         {

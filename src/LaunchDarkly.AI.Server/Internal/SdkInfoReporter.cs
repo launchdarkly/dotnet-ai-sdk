@@ -43,33 +43,39 @@ namespace LaunchDarkly.AI.Server.Internal
         /// <summary>
         /// Sends one package-information event to <paramref name="client"/> for each registered
         /// package that has not reported yet. A failed send still counts as reported, so a client
-        /// whose <c>Track</c> keeps failing is not retried.
+        /// whose <c>Track</c> keeps failing is not retried. The packages are marked under the lock
+        /// and sent after it is released: <c>Track</c> is the application's client code, and runs
+        /// with no SDK lock held.
         /// </summary>
         /// <param name="client">The client to report to.</param>
         internal static void ReportTo(ILdClient client)
         {
+            var toSend = new List<(string Name, string Version)>();
             lock (_lock)
             {
                 foreach (var package in _registered)
                 {
-                    if (!_reported.Add(package))
+                    if (_reported.Add(package))
                     {
-                        continue;
+                        toSend.Add(package);
                     }
+                }
+            }
 
-                    try
-                    {
-                        var data = LdValue.BuildObject()
-                            .Add("aiSdkName", package.Name)
-                            .Add("aiSdkVersion", package.Version)
-                            .Add("aiSdkLanguage", SdkInfo.Language)
-                            .Build();
-                        client.Track(InternalEvents.SdkInfo, InternalEvents.Context, data, 1);
-                    }
-                    catch (Exception e)
-                    {
-                        SdkLog.Logger.Debug("Could not send the AI SDK package information event: {0}", e.Message);
-                    }
+            foreach (var package in toSend)
+            {
+                try
+                {
+                    var data = LdValue.BuildObject()
+                        .Add("aiSdkName", package.Name)
+                        .Add("aiSdkVersion", package.Version)
+                        .Add("aiSdkLanguage", SdkInfo.Language)
+                        .Build();
+                    client.Track(InternalEvents.SdkInfo, InternalEvents.Context, data, 1);
+                }
+                catch (Exception e)
+                {
+                    SdkLog.Logger.Debug("Could not send the AI SDK package information event: {0}", e.Message);
                 }
             }
         }

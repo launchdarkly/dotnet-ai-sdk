@@ -48,6 +48,9 @@ namespace LaunchDarkly.AI.TestHelpers
         /// <summary>When true, every track call throws.</summary>
         public bool TrackThrows { get; set; }
 
+        /// <summary>Runs at the start of every track call, with the event name, before it records or throws.</summary>
+        public Action<string>? OnTrack { get; set; }
+
         /// <summary>When true, Flush throws.</summary>
         public bool FlushThrows { get; set; }
 
@@ -145,6 +148,7 @@ namespace LaunchDarkly.AI.TestHelpers
 
         private void Record(string name, Context context, LdValue data, double? metric)
         {
+            OnTrack?.Invoke(name);
             if (TrackThrows)
             {
                 throw new InvalidOperationException("track exploded");

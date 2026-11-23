@@ -152,12 +152,16 @@ namespace LaunchDarkly.AI.Server.Internal
                 _attempt = null;
                 client = _current?.LdClient;
                 _current = null;
+
+                // Under the lock, so a client installed right after this shutdown reports to a
+                // clean slate instead of having its reports wiped. These locks are never held
+                // while taking this one, and no client code runs under them.
+                SdkState.Reset();
+                SdkInfoReporter.ResetReported();
+                UsageReporter.Reset();
+                JudgeWarning.Reset();
             }
 
-            SdkState.Reset();
-            SdkInfoReporter.ResetReported();
-            UsageReporter.Reset();
-            JudgeWarning.Reset();
             return client;
         }
 

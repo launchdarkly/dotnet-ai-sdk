@@ -43,6 +43,9 @@ namespace LaunchDarkly.AI.Server.Internal
         {
             try
             {
+                ILdClient client;
+                var name = packageName ?? SdkInfo.Name;
+                var version = packageVersion ?? SdkInfo.Version;
                 lock (_lock)
                 {
                     if (_reported.Contains(helper) || _pendingSet.Contains(helper))
@@ -50,10 +53,8 @@ namespace LaunchDarkly.AI.Server.Internal
                         return;
                     }
 
-                    var name = packageName ?? SdkInfo.Name;
-                    var version = packageVersion ?? SdkInfo.Version;
-                    var client = Lifecycle.CurrentLdClient;
-                    if (client is null)
+                    var current = Lifecycle.CurrentLdClient;
+                    if (current is null)
                     {
                         _pendingSet.Add(helper);
                         _pending.Add((helper, name, version));
@@ -61,8 +62,11 @@ namespace LaunchDarkly.AI.Server.Internal
                     }
 
                     _reported.Add(helper);
-                    Deliver(client, helper, name, version);
+                    client = current;
                 }
+
+                // Sent after the lock is released: Track is the application's client code.
+                Deliver(client, helper, name, version);
             }
             catch (Exception e)
             {
@@ -72,21 +76,29 @@ namespace LaunchDarkly.AI.Server.Internal
         }
 
         /// <summary>
-        /// Sends every helper held from before a client existed.
+        /// Sends every helper held from before a client existed. The helpers are marked reported
+        /// under the lock and sent after it is released.
         /// </summary>
         /// <param name="client">The client to send to.</param>
         internal static void Flush(ILdClient client)
         {
+            List<(string Helper, string PackageName, string PackageVersion)> toSend;
             lock (_lock)
             {
-                foreach (var (helper, name, version) in _pending)
+                toSend = new List<(string, string, string)>(_pending);
+                foreach (var (helper, _, _) in _pending)
                 {
                     _reported.Add(helper);
-                    Deliver(client, helper, name, version);
                 }
 
                 _pending.Clear();
                 _pendingSet.Clear();
+            }
+
+            // Sent after the lock is released: Track is the application's client code.
+            foreach (var (helper, name, version) in toSend)
+            {
+                Deliver(client, helper, name, version);
             }
         }
 
