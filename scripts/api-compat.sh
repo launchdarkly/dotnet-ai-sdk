@@ -25,7 +25,7 @@ SOLUTION="LaunchDarkly.AI.Server.sln"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
 
 if ! BASE_SHA="$(git -C "$ROOT" rev-parse --verify --quiet "$BASE^{commit}")"; then
-  echo "api-compat: the base ref '$BASE' does not exist (yet; local main stays empty until the first reviewed step is fast-forwarded into it)." >&2
+  echo "api-compat: the base ref '$BASE' does not exist in this repository." >&2
   echo "api-compat: pass an existing ref or commit: make api-compat BASE=<ref>" >&2
   exit 1
 fi
