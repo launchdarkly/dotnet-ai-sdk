@@ -15,6 +15,7 @@ The architectural contract of the `IChatClient` handler package, for contributor
 | `PackageInfo.cs` | The package ID and version this package registers and reports. |
 | `Internal/ChatClientRunner.cs` | Runs one request: resolves the client, builds the prompt, tools and options, runs the tool loop under the `invoke_agent` span, returns the last turn's text and the summed usage. |
 | `Internal/PromptBuilder.cs` | Builds the messages: system prompt, config messages, history, user input. |
+| `Internal/SpanContent.cs` | What a `chat` span records: each message's content flattened to text (tool calls as `{"name":...,"arguments":...}`, tool results as their text), and the finish reason as `gen_ai.response.finish_reasons`. |
 | `Internal/ChatOptionsBuilder.cs` | Builds the `ChatOptions`: model ID, forwarded `model.parameters`, tools and response format. |
 | `Internal/OfferedTools.cs` | Selects the tools offered to the model and runs a tool call, failing closed on a tool that was not offered. |
 | `Internal/ToolLoop.cs` | The `IToolLoop` seam, the model-turn and tool-call delegates, and the loop request. |

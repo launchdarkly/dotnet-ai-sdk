@@ -276,6 +276,71 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             }
         }
 
+        private Task RunWithFinishReason(Microsoft.Extensions.AI.ChatFinishReason? reason)
+        {
+            Chat.Then(_ => new Microsoft.Extensions.AI.ChatResponse(new Microsoft.Extensions.AI.ChatMessage(Microsoft.Extensions.AI.ChatRole.Assistant, "ok"))
+            {
+                FinishReason = reason,
+            });
+            return RunAsync(Config());
+        }
+
+        [Theory]
+        [InlineData("stop", "stop")]
+        [InlineData("length", "length")]
+        [InlineData("content_filter", "content_filter")]
+        [InlineData("tool_calls", "tool_calls")]
+        [InlineData("end_turn", "stop")]
+        [InlineData("MAX_TOKENS", "length")]
+        [InlineData("pause_turn", "pause_turn")]
+        public async Task FinishReasonIsWrittenAsAList(string reason, string expected)
+        {
+            await RunWithFinishReason(new Microsoft.Extensions.AI.ChatFinishReason(reason));
+            Assert.Equal(new[] { expected }, Assert.IsType<string[]>(_spans.Named("chat ").Single().Attr("gen_ai.response.finish_reasons")));
+        }
+
+        [Fact]
+        public async Task NoFinishReasonWritesNoAttribute()
+        {
+            await RunWithFinishReason(null);
+            Assert.Null(_spans.Named("chat ").Single().Attr("gen_ai.response.finish_reasons"));
+        }
+
+        [Fact]
+        public async Task ToolCallsAndResultsAreFlattenedInTheContent()
+        {
+            await RunWithOneToolCallAsync();
+
+            var chats = _spans.Named("chat ").ToList();
+            const string call = "{\"name\":\"web-search\",\"arguments\":{\"q\":\"weather\"}}";
+            Assert.Equal(call, chats[0].AttrString("gen_ai.completion.0.content"));
+            Assert.Contains(chats[0].Event("gen_ai.content.completion")!.Value.Tags, t => t.Value?.ToString() == call);
+
+            // The second turn's prompt carries the first turn's tool call and its result.
+            var prompt = Enumerable.Range(0, 10)
+                .Select(i => (Role: chats[1].AttrString($"gen_ai.prompt.{i}.role"), Content: chats[1].AttrString($"gen_ai.prompt.{i}.content")))
+                .Where(p => p.Role != null)
+                .ToList();
+            Assert.Contains(("assistant", call), prompt);
+            Assert.Contains(("tool", "sunny"), prompt);
+        }
+
+        [Fact]
+        public async Task ThrowingToolStillRecordsItsArguments()
+        {
+            Chat.ThenToolCall("lookup", new Dictionary<string, object?> { ["city"] = "Zürich" }).ThenText("never");
+            var tools = new Dictionary<string, ToolHandler>
+            {
+                ["lookup"] = new FunctionTool((_, _) => Task.FromException<object?>(new InvalidOperationException("tool broke"))),
+            };
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(Config() with { Tools = ConfigTools("lookup") }, tools: tools));
+
+            var tool = _spans.Single("execute_tool lookup");
+            Assert.Equal("{\"city\":\"Zürich\"}", tool.AttrString("gen_ai.tool.call.arguments"));
+            Assert.Null(tool.Attr("gen_ai.tool.call.result"));
+        }
+
         private static readonly string[] UsageAttributes =
         {
             "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.total_tokens",

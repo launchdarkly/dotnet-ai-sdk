@@ -81,8 +81,13 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
                     responseModel = string.IsNullOrEmpty(response.ModelId) ? modelId : response.ModelId;
 
                     chat?.SetTag("gen_ai.response.model", responseModel);
+                    if (SpanContent.FinishReasons(response) is { } finishReasons)
+                    {
+                        chat?.SetTag("gen_ai.response.finish_reasons", finishReasons);
+                    }
+
                     Telemetry.SetUsage(chat, turnUsage);
-                    Telemetry.SetCompletionContent(chat, captureContent, VisibleText(response));
+                    Telemetry.SetCompletionContent(chat, captureContent, SpanContent.Flatten(response));
                     Telemetry.SetOk(chat);
                     return response;
                 }

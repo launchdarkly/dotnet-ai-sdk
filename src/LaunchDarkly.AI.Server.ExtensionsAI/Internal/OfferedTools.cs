@@ -108,9 +108,11 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
             using var span = Telemetry.StartExecuteTool(root, call.Name, call.CallId);
             try
             {
+                // The arguments are written before the call, so a tool that throws still shows them.
+                Telemetry.SetToolCallContent(span, captureContent, call.Arguments, result: null);
                 var arguments = Arguments(call.Arguments);
                 var result = await tool.InvokeAsync(arguments, cancellationToken).ConfigureAwait(false);
-                Telemetry.SetToolCallContent(span, captureContent, call.Arguments, result);
+                Telemetry.SetToolCallContent(span, captureContent, arguments: null, result);
                 Telemetry.SetOk(span);
                 return new FunctionResultContent(call.CallId, Telemetry.ToolResultString(result));
             }

@@ -94,11 +94,15 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
             return messages;
         }
 
-        /// <summary>The messages as (role, text) for the span's prompt attributes.</summary>
+        /// <summary>
+        /// The messages as (role, text) for the span's prompt attributes, each message's content
+        /// flattened (see <see cref="SpanContent.Flatten(IEnumerable{AIContent})"/>), so a tool call
+        /// or a tool result shows up rather than as empty text.
+        /// </summary>
         /// <param name="messages">The messages sent.</param>
         /// <returns>One entry per message.</returns>
         internal static IReadOnlyList<(string Role, string Text)> ForSpan(IEnumerable<ChatMessage> messages) =>
-            messages.Select(m => (m.Role.Value, m.Text)).ToList();
+            messages.Select(m => (m.Role.Value, SpanContent.Flatten(m.Contents))).ToList();
 
         private static bool EndsWithUser(List<(string Role, string Text)> turns) =>
             turns.Count > 0 && turns[turns.Count - 1].Role == MessageRoles.User;
