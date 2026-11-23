@@ -115,6 +115,16 @@ namespace LaunchDarkly.AI.Server.Tests
             Fake.TrackThrows = true;
             var response = await InvokeAsync(Returning("ok", Fixtures.Usage(("input_tokens", 1), ("output_tokens", 1))));
             Assert.Equal("ok", response.Response);
+
+            // One warning per failed track: duration, success and the three token events.
+            AssertOneWarningPerFailedTrack(5);
+        }
+
+        private void AssertOneWarningPerFailedTrack(int expected)
+        {
+            var runPathTracks = Fake.TrackAttempts.Where(n => !n.StartsWith("$ld:ai:sdk:", StringComparison.Ordinal)).ToList();
+            Assert.Equal(expected, runPathTracks.Count);
+            Assert.Equal(expected, Warnings.Count(w => w.StartsWith("Could not track", StringComparison.Ordinal)));
         }
 
         private ProviderHandler CallingTool(string key, string args, Action<object?> received) =>
@@ -138,6 +148,9 @@ namespace LaunchDarkly.AI.Server.Tests
             var thrown = await Record.ExceptionAsync(() => InvokeAsync(Throwing(error)));
 
             Assert.Same(error, thrown);
+
+            // Duration and generation error.
+            AssertOneWarningPerFailedTrack(2);
         }
 
         [Fact]
@@ -154,6 +167,9 @@ namespace LaunchDarkly.AI.Server.Tests
 
             Assert.Equal("tool value", received);
             Assert.Equal("ok", response.Response);
+
+            // The tool call, duration and success; the handler reported no usage.
+            AssertOneWarningPerFailedTrack(3);
         }
 
         [Fact]

@@ -79,11 +79,22 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
         }
 
         [Fact]
+        public async Task FeatureFlagEventCarriesTheKeyAndProvider()
+        {
+            await RunAsync(Fixtures.LdFixture());
+            var e = _spans.Root.Event("feature_flag");
+            Assert.NotNull(e);
+            Assert.Equal("test-config", e!.Value.EventAttr("feature_flag.key")?.ToString());
+            Assert.Equal("LaunchDarkly", e.Value.EventAttr("feature_flag.provider.name")?.ToString());
+        }
+
+        [Fact]
         public async Task EmptyVariationKeyWritesNoVariant()
         {
             await RunAsync(Fixtures.LdFixture(variationKey: ""));
             var e = _spans.Root.Event("feature_flag");
-            Assert.False(e.HasValue && e.Value.HasEventAttr("feature_flag.result.variant"));
+            Assert.NotNull(e);
+            Assert.False(e!.Value.HasEventAttr("feature_flag.result.variant"));
         }
 
         [Fact]
@@ -115,7 +126,8 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
         {
             await RunAsync(Fixtures.LdFixture(variationKey: ""));
             var e = _spans.Root.Event("feature_flag");
-            Assert.False(e.HasValue && e.Value.HasEventAttr("feature_flag.result.value"));
+            Assert.NotNull(e);
+            Assert.False(e!.Value.HasEventAttr("feature_flag.result.value"));
         }
 
         [Fact]

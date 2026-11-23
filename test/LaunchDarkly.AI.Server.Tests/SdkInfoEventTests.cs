@@ -160,10 +160,13 @@ namespace LaunchDarkly.AI.Server.Tests
             var fake = new FakeLdClient { TrackThrows = true };
             var client = await LdAi.InitClientAsync(fake);
             Assert.Same(fake, client.LdClient);
+            var attempts = fake.TrackAttempts.Count(n => n == SdkInfo);
+            Assert.True(attempts >= 1, "Init did not try to send the package information event.");
 
             fake.TrackThrows = false;
             await LdAi.InitClientAsync(fake);
             Assert.Empty(InfoFor(fake, "LaunchDarkly.AI.Server"));
+            Assert.Equal(attempts, fake.TrackAttempts.Count(n => n == SdkInfo));
         }
 
         [Fact]

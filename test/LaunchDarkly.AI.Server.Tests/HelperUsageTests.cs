@@ -178,10 +178,12 @@ namespace LaunchDarkly.AI.Server.Tests
             fake.TrackThrows = true;
             var handler = LdAi.CreateHandler(new ProvidesFor("OpenAI", HandlerModes.Messages), (_, _) => Task.FromResult(new HandlerResult()));
             Assert.NotNull(handler);
+            Assert.Single(fake.TrackAttempts, n => n == SdkUsage);
 
             fake.TrackThrows = false;
             LdAi.CreateHandler(new ProvidesFor("OpenAI", HandlerModes.Messages), (_, _) => Task.FromResult(new HandlerResult()));
             Assert.Empty(Usage(fake, "client.createHandler"));
+            Assert.Single(fake.TrackAttempts, n => n == SdkUsage);
         }
 
         [Fact]

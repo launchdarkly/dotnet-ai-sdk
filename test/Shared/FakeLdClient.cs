@@ -37,6 +37,7 @@ namespace LaunchDarkly.AI.TestHelpers
     {
         private readonly object _lock = new object();
         private readonly List<TrackedEvent> _tracks = new List<TrackedEvent>();
+        private readonly List<string> _attempts = new List<string>();
         private readonly List<(string Key, Context Context)> _evaluations = new List<(string, Context)>();
 
         /// <summary>Variations by flag key. A missing key returns the caller's default.</summary>
@@ -72,7 +73,19 @@ namespace LaunchDarkly.AI.TestHelpers
         /// <summary>Number of Dispose (close) calls.</summary>
         public int Closes { get; private set; }
 
-        /// <summary>Every track call, in order.</summary>
+        /// <summary>The event name of every track call, in order, including the ones that threw.</summary>
+        public IReadOnlyList<string> TrackAttempts
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _attempts.ToList();
+                }
+            }
+        }
+
+        /// <summary>Every track call that did not throw, in order.</summary>
         public IReadOnlyList<TrackedEvent> Tracks
         {
             get
@@ -103,12 +116,13 @@ namespace LaunchDarkly.AI.TestHelpers
         public IReadOnlyList<TrackedEvent> EventsStartingWith(string prefix) =>
             Tracks.Where(t => t.Name.StartsWith(prefix, StringComparison.Ordinal)).ToList();
 
-        /// <summary>Forgets every recorded track call.</summary>
+        /// <summary>Forgets every recorded track call and attempt.</summary>
         public void ClearTracks()
         {
             lock (_lock)
             {
                 _tracks.Clear();
+                _attempts.Clear();
             }
         }
 
@@ -149,6 +163,11 @@ namespace LaunchDarkly.AI.TestHelpers
         private void Record(string name, Context context, LdValue data, double? metric)
         {
             OnTrack?.Invoke(name);
+            lock (_lock)
+            {
+                _attempts.Add(name);
+            }
+
             if (TrackThrows)
             {
                 throw new InvalidOperationException("track exploded");
