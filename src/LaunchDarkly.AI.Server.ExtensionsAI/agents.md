@@ -45,7 +45,7 @@ How the handler consumes the four contract parameters of `HandlerRequest`:
 - **`Variables`:** render `{{...}}` placeholders in the instructions and messages (unknown ones are kept), and carry `ldContext` and the tracking entries the span helpers read for the `launchdarkly.*` attributes and the `feature_flag` event.
 - **`History`** (text only): placed after the config's messages; system-role turns are dropped.
 
-The result's `Output` is the visible text of the last model turn (reasoning and other content are left out); `Usage` is the sum over every turn. What happens at `FunctionInvokingChatClient`'s iteration limit is the client's default for now: the last turn goes without tools, and no error is raised.
+The result's `Output` is the visible text of the last model turn (reasoning and other content are left out); `Usage` is the sum over every turn. The `invoke_agent` span writes the run's usage only when some turn reported usage (a `chat` span always writes its turn's, zeros included), and on a failure it writes the usage so far before recording the error. What happens at `FunctionInvokingChatClient`'s iteration limit is the client's default for now: the last turn goes without tools, and no error is raised.
 
 ## OTel setup
 

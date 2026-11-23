@@ -60,6 +60,35 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
         }
 
         [Fact]
+        public async Task ReportedZeroCacheKeepsTheCacheBreakdown()
+        {
+            var fake = UseFakeClient();
+            fake.Variations[Fixtures.ConfigKey] = Fixtures.EnabledConfig();
+            Chat.Then(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok"))
+            {
+                Usage = new UsageDetails { InputTokenCount = 10, OutputTokenCount = 5, CachedInputTokenCount = 0 },
+            });
+
+            var response = await LdAi.Config(new ConfigArgs { Key = Fixtures.ConfigKey, Handler = Handler() }).InvokeAsync("hi", Fixtures.UserContext);
+
+            Assert.NotNull(response.Usage.InputDetails);
+            Assert.Equal(10, response.Usage.InputDetails!.Uncached);
+            Assert.Equal(0, response.Usage.InputDetails.CacheRead);
+        }
+
+        [Fact]
+        public async Task UnreportedCacheHasNoCacheBreakdown()
+        {
+            var fake = UseFakeClient();
+            fake.Variations[Fixtures.ConfigKey] = Fixtures.EnabledConfig();
+            Chat.ThenText("ok", FakeChatClient.Usage(10, 5));
+
+            var response = await LdAi.Config(new ConfigArgs { Key = Fixtures.ConfigKey, Handler = Handler() }).InvokeAsync("hi", Fixtures.UserContext);
+
+            Assert.Null(response.Usage.InputDetails);
+        }
+
+        [Fact]
         public async Task MissingUsageIsZero()
         {
             var fake = UseFakeClient();

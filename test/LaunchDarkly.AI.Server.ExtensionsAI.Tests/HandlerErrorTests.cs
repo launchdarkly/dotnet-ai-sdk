@@ -59,6 +59,48 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
         }
 
         [Fact]
+        public async Task PartialSpendSurvivesAFailingTool()
+        {
+            Chat.ThenToolCall("lookup").ThenText("never");
+            var tools = new Dictionary<string, ToolHandler>
+            {
+                ["lookup"] = new FunctionTool((_, _) => Task.FromException<object?>(new InvalidOperationException("tool broke"))),
+            };
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                RunAsync(Config() with { Tools = ConfigTools("lookup") }, tools: tools));
+
+            Assert.Equal(ActivityStatusCode.Error, _spans.Root.Status);
+            Assert.Equal(1L, Convert.ToInt64(_spans.Root.Attr("gen_ai.usage.input_tokens")));
+            Assert.Equal(1L, Convert.ToInt64(_spans.Root.Attr("gen_ai.usage.output_tokens")));
+            Assert.Equal(2L, Convert.ToInt64(_spans.Root.Attr("gen_ai.usage.total_tokens")));
+        }
+
+        [Fact]
+        public async Task PartialSpendSurvivesALaterProviderError()
+        {
+            Chat.ThenToolCall("lookup").ThenThrow(new InvalidOperationException("provider down"));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                RunAsync(Config() with { Tools = ConfigTools("lookup") }, tools: new Dictionary<string, ToolHandler> { ["lookup"] = Tool() }));
+
+            Assert.Equal(ActivityStatusCode.Error, _spans.Root.Status);
+            Assert.Equal(1L, Convert.ToInt64(_spans.Root.Attr("gen_ai.usage.input_tokens")));
+            Assert.Equal(1L, Convert.ToInt64(_spans.Root.Attr("gen_ai.usage.output_tokens")));
+        }
+
+        [Fact]
+        public async Task FailedRunWithNoReportedUsageWritesNoRootUsage()
+        {
+            Chat.ThenThrow(new InvalidOperationException("provider down"));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(Config()));
+
+            Assert.Null(_spans.Root.Attr("gen_ai.usage.input_tokens"));
+            Assert.Null(_spans.Root.Attr("gen_ai.usage.total_tokens"));
+        }
+
+        [Fact]
         public async Task ErrorThroughConfigTracksGenerationErrorAndRethrows()
         {
             var fake = UseFakeClient();

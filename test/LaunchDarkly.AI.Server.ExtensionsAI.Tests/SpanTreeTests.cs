@@ -276,6 +276,33 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             }
         }
 
+        private static readonly string[] UsageAttributes =
+        {
+            "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.total_tokens",
+            "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens",
+            "gen_ai.usage.prompt_tokens", "gen_ai.usage.completion_tokens",
+        };
+
+        [Fact]
+        public async Task RootWithholdsUsageWhenNoTurnReportedIt()
+        {
+            Chat.ThenText("ok");
+            await RunAsync(Config());
+
+            var chat = _spans.Named("chat ").Single();
+            Assert.All(UsageAttributes, key => Assert.Equal(0L, Convert.ToInt64(chat.Attr(key))));
+            Assert.All(UsageAttributes, key => Assert.Null(_spans.Root.Attr(key)));
+        }
+
+        [Fact]
+        public async Task RootWritesReportedZeroUsage()
+        {
+            Chat.ThenText("ok", FakeChatClient.Usage(0, 0));
+            await RunAsync(Config());
+
+            Assert.All(UsageAttributes, key => Assert.Equal(0L, Convert.ToInt64(_spans.Root.Attr(key))));
+        }
+
         private sealed class Cyclic
         {
             public Cyclic? Self { get; set; }

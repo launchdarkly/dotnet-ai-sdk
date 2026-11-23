@@ -44,6 +44,11 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
 
             using var root = Telemetry.StartInvokeAgent(GenAiSystem, provider, modelId);
             Telemetry.SetConfigAttributes(root, variables, captureContent);
+
+            // The run's totals. The root writes them only when a turn reported usage: zeros there
+            // would claim the run cost nothing. On a failure they are written before the error, so
+            // the spend of the turns that did finish is kept.
+            var usage = new RunUsage();
             try
             {
                 var invocationConfig = modelId == config.Model.Name ? config : config with { Model = config.Model with { Name = modelId } };
@@ -54,7 +59,6 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
                 var options = ChatOptionsBuilder.Build(config, modelId, tools.Declarations);
                 var messages = PromptBuilder.Build(config, request.UserInput, variables, request.History);
 
-                long input = 0, uncached = 0, cacheRead = 0, output = 0;
                 string? responseModel = null;
 
                 async Task<ChatResponse> TurnAsync(IList<ChatMessage> turnMessages, ChatOptions turnOptions, CancellationToken ct)
@@ -72,15 +76,12 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
                         throw;
                     }
 
-                    var usage = TurnUsage(response.Usage);
-                    input += usage.Input;
-                    uncached += usage.InputDetails?.Uncached ?? usage.Input;
-                    cacheRead += usage.InputDetails?.CacheRead ?? 0;
-                    output += usage.Output;
+                    var turnUsage = TurnUsage(response.Usage);
+                    usage.Add(response.Usage, turnUsage);
                     responseModel = string.IsNullOrEmpty(response.ModelId) ? modelId : response.ModelId;
 
                     chat?.SetTag("gen_ai.response.model", responseModel);
-                    Telemetry.SetUsage(chat, usage);
+                    Telemetry.SetUsage(chat, turnUsage);
                     Telemetry.SetCompletionContent(chat, captureContent, VisibleText(response));
                     Telemetry.SetOk(chat);
                     return response;
@@ -93,23 +94,18 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
                     .ConfigureAwait(false);
 
                 root?.SetTag("gen_ai.response.model", responseModel ?? modelId);
-                Telemetry.SetUsage(root, new TokenUsage
-                {
-                    Input = input,
-                    Output = output,
-                    Total = input + output,
-                    InputDetails = cacheRead > 0 ? new InputTokenDetails { Uncached = uncached, CacheRead = cacheRead } : null,
-                });
+                usage.WriteTo(root);
                 Telemetry.SetOk(root);
 
                 return new HandlerResult
                 {
                     Output = VisibleText(final),
-                    Usage = RawUsage(uncached, cacheRead, output),
+                    Usage = usage.Raw(),
                 };
             }
             catch (Exception e)
             {
+                usage.WriteTo(root);
                 Telemetry.RecordError(root, e);
                 throw;
             }
@@ -165,20 +161,68 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
             };
         }
 
-        // In the spelling the core's usage parser folds: input excludes the cache, which it adds back.
-        private static IReadOnlyDictionary<string, object?> RawUsage(long uncached, long cacheRead, long output)
+        /// <summary>
+        /// The run's summed usage, and whether any turn reported usage, or a cache count, at all.
+        /// The flags are counted, not derived from the totals, so a reported zero stays reported.
+        /// </summary>
+        private sealed class RunUsage
         {
-            var usage = new Dictionary<string, object?>(StringComparer.Ordinal)
+            private long _input;
+            private long _uncached;
+            private long _cacheRead;
+            private long _output;
+            private bool _reported;
+            private bool _cacheReported;
+
+            internal void Add(UsageDetails? reported, TokenUsage turn)
             {
-                ["input_tokens"] = uncached,
-                ["output_tokens"] = output,
-            };
-            if (cacheRead > 0)
-            {
-                usage["cache_read_input_tokens"] = cacheRead;
+                if (reported == null)
+                {
+                    return;
+                }
+
+                _reported = true;
+                _cacheReported |= reported.CachedInputTokenCount != null;
+                _input += turn.Input;
+                _uncached += turn.InputDetails?.Uncached ?? turn.Input;
+                _cacheRead += turn.InputDetails?.CacheRead ?? 0;
+                _output += turn.Output;
             }
 
-            return usage;
+            // Writes nothing when no turn reported usage.
+            internal void WriteTo(System.Diagnostics.Activity? root)
+            {
+                if (!_reported)
+                {
+                    return;
+                }
+
+                Telemetry.SetUsage(root, new TokenUsage
+                {
+                    Input = _input,
+                    Output = _output,
+                    Total = _input + _output,
+                    InputDetails = _cacheReported ? new InputTokenDetails { Uncached = _uncached, CacheRead = _cacheRead } : null,
+                });
+            }
+
+            // In the spelling the core's usage parser folds: input excludes the cache, which it adds
+            // back. The cache count is kept whenever a turn reported one, zero included, so the parser
+            // can tell a reported zero from an absent breakdown.
+            internal IReadOnlyDictionary<string, object?> Raw()
+            {
+                var raw = new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    ["input_tokens"] = _uncached,
+                    ["output_tokens"] = _output,
+                };
+                if (_cacheReported)
+                {
+                    raw["cache_read_input_tokens"] = _cacheRead;
+                }
+
+                return raw;
+            }
         }
     }
 }
