@@ -173,12 +173,18 @@ namespace LaunchDarkly.AI.Server.Tests
         public async Task ConcurrentFirstCallsShareOneAttempt()
         {
             using var release = new ManualResetEventSlim(false);
-            OnBuild = (_, _) => release.Wait(TimeSpan.FromSeconds(10));
+            var building = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            OnBuild = (_, _) =>
+            {
+                building.TrySetResult(true);
+                release.Wait(TimeSpan.FromSeconds(10));
+            };
 
             var calls = Enumerable.Range(0, 5)
                 .Select(_ => LdAi.InitClientAsync(new InitOptions { SdkKey = "sdk-key" }))
                 .ToList();
-            await Task.Delay(100);
+            // Wait until the attempt is inside the blocked build.
+            await building.Task.WaitAsync(TimeSpan.FromSeconds(10));
             release.Set();
             var clients = await Task.WhenAll(calls);
 
@@ -190,13 +196,19 @@ namespace LaunchDarkly.AI.Server.Tests
         public async Task ConcurrentCallsAllFailTogetherAndTheNextCallRetries()
         {
             using var release = new ManualResetEventSlim(false);
-            OnBuild = (_, _) => release.Wait(TimeSpan.FromSeconds(10));
+            var building = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            OnBuild = (_, _) =>
+            {
+                building.TrySetResult(true);
+                release.Wait(TimeSpan.FromSeconds(10));
+            };
             NextClient.IsInitialized = false;
 
             var calls = Enumerable.Range(0, 3)
                 .Select(_ => LdAi.InitClientAsync(new InitOptions { SdkKey = "sdk-key" }))
                 .ToList();
-            await Task.Delay(100);
+            // Wait until the attempt is inside the blocked build.
+            await building.Task.WaitAsync(TimeSpan.FromSeconds(10));
             release.Set();
             foreach (var call in calls)
             {
