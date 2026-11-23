@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using LaunchDarkly.AI.Server.Internal;
@@ -63,23 +64,20 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
             }
 
             var input = userInput ?? "";
-            bool append;
-            if (history != null && history.Count > 0)
-            {
-                foreach (var turn in history)
-                {
-                    if (turn.Role == MessageRoles.User || turn.Role == MessageRoles.Assistant)
-                    {
-                        turns.Add((turn.Role, turn.Content ?? ""));
-                    }
-                }
 
-                append = input.Length > 0 || !EndsWithUser(turns);
-            }
-            else
+            // Only user and assistant history is kept, so a history of system messages alone adds
+            // nothing and is treated like no history.
+            var addedHistory = false;
+            foreach (var turn in history ?? Array.Empty<HistoryMessage>())
             {
-                append = !EndsWithUser(turns);
+                if (turn.Role == MessageRoles.User || turn.Role == MessageRoles.Assistant)
+                {
+                    turns.Add((turn.Role, turn.Content ?? ""));
+                    addedHistory = true;
+                }
             }
+
+            var append = addedHistory ? input.Length > 0 || !EndsWithUser(turns) : !EndsWithUser(turns);
 
             if (append)
             {

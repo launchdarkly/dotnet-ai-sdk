@@ -36,6 +36,19 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             Assert.Equal(Chat.Requests[1].SystemText, Chat.Requests[0].SystemText);
         }
 
+        // A history that is all system messages is empty once they are dropped, so it behaves like
+        // no history: a config whose messages end with a user turn gets no second user turn.
+        [Fact]
+        public async Task SystemOnlyHistoryIsTheSameAsNoHistory()
+        {
+            var config = Config(null, Msg("system", "sys"), Msg("user", "Question: {{user_input}}"));
+            await RunAsync(config, "now", variables: Vars(("user_input", "now")), history: new[] { Hist("system", "injected") });
+            await RunAsync(config, "now", variables: Vars(("user_input", "now")));
+
+            Assert.Equal(Chat.Requests[1].Turns, Chat.Requests[0].Turns);
+            Assert.Equal(new[] { ("user", "Question: now") }, Chat.Requests[0].Turns);
+        }
+
         [Fact]
         public async Task SystemRoleHistoryIsDropped()
         {
