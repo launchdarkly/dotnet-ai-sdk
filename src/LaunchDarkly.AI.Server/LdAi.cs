@@ -149,7 +149,7 @@ namespace LaunchDarkly.AI.Server
             ProvidesFor providesFor,
             Func<HandlerRequest, CancellationToken, Task<HandlerResult>> handler)
         {
-            UsageReporter.Report("client.createHandler");
+            UsageReporter.Report(UsageReporter.CreateHandler);
             return ProviderHandler.Create(providesFor, handler ?? throw new ArgumentNullException(nameof(handler)), null, null);
         }
 
@@ -166,7 +166,7 @@ namespace LaunchDarkly.AI.Server
             Func<HandlerRequest, CancellationToken, Task<HandlerResult>> handler,
             CreateHandlerOptions options)
         {
-            UsageReporter.Report("client.createHandler");
+            UsageReporter.Report(UsageReporter.CreateHandler);
             return ProviderHandler.Create(
                 providesFor,
                 handler ?? throw new ArgumentNullException(nameof(handler)),
@@ -183,7 +183,7 @@ namespace LaunchDarkly.AI.Server
         /// <returns>The handler.</returns>
         public static ProviderHandler CreateHandler(ProvidesFor providesFor, ProviderHandler handler)
         {
-            UsageReporter.Report("client.createHandler");
+            UsageReporter.Report(UsageReporter.CreateHandler);
             if (handler == null)
             {
                 throw new ArgumentNullException(nameof(handler));
@@ -203,7 +203,7 @@ namespace LaunchDarkly.AI.Server
         /// <exception cref="ArgumentException">The provider list is empty, or holds a blank or padded name.</exception>
         public static ProviderHandler CreateHandler(ProvidesFor providesFor, ProviderHandler handler, CreateHandlerOptions options)
         {
-            UsageReporter.Report("client.createHandler");
+            UsageReporter.Report(UsageReporter.CreateHandler);
             if (handler == null)
             {
                 throw new ArgumentNullException(nameof(handler));
