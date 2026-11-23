@@ -4,7 +4,7 @@ The architectural contract of the `IChatClient` handler package, for contributor
 
 ## Role and tier
 
-**Tier 1, a handler.** `ChatClientHandler` provides for `["*", "messages"]` (`ProvidesFor.Wildcard`, `HandlerModes.Messages`): any provider in messages mode, optionally scoped to a provider list. It runs a request on a caller-supplied `Microsoft.Extensions.AI` `IChatClient` and never depends on a concrete chat client package. Its helper-usage IDs are `extensionsai-messages.createChatClientMessagesHandler` and `extensionsai-messages.chatClientMessages`.
+**Tier 1, a handler.** `ChatClientHandler` provides for `["*", "messages"]` (`ProvidesFor.Wildcard`, `HandlerModes.Messages`): any provider in messages mode, optionally scoped to a provider list. It runs a request on a caller-supplied `Microsoft.Extensions.AI` `IChatClient` and never depends on a concrete chat client package. Its helper-usage IDs are `extensionsai-messages.createChatClientMessagesHandler` and `extensionsai-messages.chatClientMessages`. Each public entry point registers the package and reports its usage ID as its first statement, before any argument check, so a call that fails still reports.
 
 ## File map
 

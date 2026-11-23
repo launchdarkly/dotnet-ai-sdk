@@ -142,6 +142,34 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             Assert.Empty(fake.Events(SdkUsage));
         }
 
+        // The report is the first statement, so a call that then fails its argument checks has
+        // still reported.
+        [Fact]
+        public void CreateWithANullClientStillReports()
+        {
+            var fake = UseFakeClient();
+            Assert.Throws<ArgumentNullException>(() => ChatClientHandler.Create((IChatClient)null!));
+            Assert.Single(fake.Events(SdkUsage), e => e.DataString("helper") == "extensionsai-messages.createChatClientMessagesHandler");
+        }
+
+        [Fact]
+        public void CreateWithANullFactoryStillReports()
+        {
+            var fake = UseFakeClient();
+            Assert.Throws<ArgumentNullException>(() =>
+                ChatClientHandler.Create((Func<AiConfig, System.Threading.CancellationToken, ValueTask<IChatClient>>)null!, new ChatClientHandlerOptions()));
+            Assert.Single(fake.Events(SdkUsage), e => e.DataString("helper") == "extensionsai-messages.createChatClientMessagesHandler");
+        }
+
+        [Fact]
+        public void InvokeWithoutAClientStillReports()
+        {
+            var fake = UseFakeClient();
+            // The argument checks throw before the call returns a task.
+            Assert.Throws<ArgumentException>(() => { _ = ChatClientMessages.InvokeAsync(Fixtures.ConfigKey, "hi", Fixtures.UserContext); });
+            Assert.Single(fake.Events(SdkUsage), e => e.DataString("helper") == "extensionsai-messages.chatClientMessages");
+        }
+
         [Fact]
         public async Task WrapperDoesNotReportTheFactoryOrConfigInvoke()
         {

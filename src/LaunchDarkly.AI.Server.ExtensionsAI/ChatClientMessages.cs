@@ -64,6 +64,9 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
             ChatClientMessagesOptions? options = null,
             CancellationToken cancellationToken = default)
         {
+            // The first statement, so a call that then fails its argument checks has still reported.
+            PackageRegistration.Register();
+            LdAi.ReportUsage(PackageRegistration.ChatClientMessagesUsage, PackageInfo.Name, PackageInfo.Version);
             if (options == null || (options.ChatClient == null && options.ChatClientFactory == null))
             {
                 throw new ArgumentException("A chat client or a chat client factory is required.", nameof(options));
@@ -74,7 +77,6 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
                 throw new ArgumentException("Set a chat client or a chat client factory, not both.", nameof(options));
             }
 
-            LdAi.ReportUsage(PackageRegistration.ChatClientMessagesUsage, PackageInfo.Name, PackageInfo.Version);
             var client = options.ChatClient;
             var factory = options.ChatClientFactory ?? ((_, _) => new ValueTask<IChatClient>(client!));
             var handler = ChatClientHandler.CreateCore(

@@ -49,6 +49,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
         /// <exception cref="ArgumentNullException"><paramref name="client"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
         public static ProviderHandler Create(IChatClient client, ChatClientHandlerOptions options)
         {
+            ReportCreate();
             if (client == null)
             {
                 throw new ArgumentNullException(nameof(client));
@@ -59,7 +60,6 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
                 throw new ArgumentNullException(nameof(options));
             }
 
-            ReportCreate();
             return CreateCore((_, _) => new ValueTask<IChatClient>(client), options);
         }
 
@@ -85,6 +85,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
             Func<AiConfig, CancellationToken, ValueTask<IChatClient>> clientFactory,
             ChatClientHandlerOptions options)
         {
+            ReportCreate();
             if (clientFactory == null)
             {
                 throw new ArgumentNullException(nameof(clientFactory));
@@ -95,7 +96,6 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
                 throw new ArgumentNullException(nameof(options));
             }
 
-            ReportCreate();
             return CreateCore(clientFactory, options);
         }
 
@@ -125,7 +125,12 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
             return handler;
         }
 
-        private static void ReportCreate() =>
+        // The first statement of each public overload, so a call that then fails its argument
+        // checks has still reported. The package registers itself here too, on its first public call.
+        private static void ReportCreate()
+        {
+            PackageRegistration.Register();
             LdAi.ReportUsage(PackageRegistration.CreateHandlerUsage, PackageInfo.Name, PackageInfo.Version);
+        }
     }
 }
