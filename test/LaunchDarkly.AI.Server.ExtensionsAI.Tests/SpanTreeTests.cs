@@ -341,7 +341,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             Assert.Null(tool.Attr("gen_ai.tool.call.result"));
         }
 
-        private static readonly string[] UsageAttributes =
+        private static readonly string[] _usageAttributes =
         {
             "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.total_tokens",
             "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens",
@@ -355,8 +355,8 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             await RunAsync(Config());
 
             var chat = _spans.Named("chat ").Single();
-            Assert.All(UsageAttributes, key => Assert.Equal(0L, Convert.ToInt64(chat.Attr(key))));
-            Assert.All(UsageAttributes, key => Assert.Null(_spans.Root.Attr(key)));
+            Assert.All(_usageAttributes, key => Assert.Equal(0L, Convert.ToInt64(chat.Attr(key))));
+            Assert.All(_usageAttributes, key => Assert.Null(_spans.Root.Attr(key)));
         }
 
         [Fact]
@@ -365,7 +365,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             Chat.ThenText("ok", FakeChatClient.Usage(0, 0));
             await RunAsync(Config());
 
-            Assert.All(UsageAttributes, key => Assert.Equal(0L, Convert.ToInt64(_spans.Root.Attr(key))));
+            Assert.All(_usageAttributes, key => Assert.Equal(0L, Convert.ToInt64(_spans.Root.Attr(key))));
         }
 
         private sealed class Cyclic
