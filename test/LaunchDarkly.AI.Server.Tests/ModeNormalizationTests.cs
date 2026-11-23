@@ -33,5 +33,30 @@ namespace LaunchDarkly.AI.Server.Tests
         [InlineData(null, "messages")]
         public async Task ModeSelectsTheHandlerMode(string? variationMode, string expected) =>
             Assert.Equal(expected, await SelectedModeFor(variationMode));
+
+        // A handler's own mode is normalized the same way, for selection as for registry identity:
+        // a handler that names "completion" serves messages mode.
+        [Fact]
+        public async Task HandlerModeIsNormalizedForSelection()
+        {
+            SetVariation(mode: "messages");
+            var config = LdAi.Config(new ConfigArgs
+            {
+                Key = Fixtures.ConfigKey,
+                Handlers = new[] { Fixtures.RecordingHandler("OpenAI", "completion", "completion-handler") },
+            });
+            Assert.Equal("completion-handler", (await config.InvokeAsync("hi", Fixtures.UserContext)).Response);
+        }
+
+        [Fact]
+        public async Task HandlerThatReplacedAnotherInTheRegistryIsSelected()
+        {
+            SetVariation(mode: "messages");
+            var registry = new Registry();
+            registry.Register(new[] { Fixtures.RecordingHandler("OpenAI", HandlerModes.Messages, "first") });
+            registry.Register(new[] { Fixtures.RecordingHandler("OpenAI", "completion", "second") });
+            var config = LdAi.Config(new ConfigArgs { Key = Fixtures.ConfigKey, Registry = registry });
+            Assert.Equal("second", (await config.InvokeAsync("hi", Fixtures.UserContext)).Response);
+        }
     }
 }

@@ -243,7 +243,8 @@ namespace LaunchDarkly.AI.Server
         /// Returns the handler for <paramref name="provider"/> in <paramref name="mode"/> (already
         /// normalized). A handler that names the provider wins; then the wildcard with the shortest
         /// provider list that contains it, the earlier one on a tie; then the first unscoped
-        /// wildcard. The mode must match exactly.
+        /// wildcard. The handler's mode is normalized as the variation's is, as the registry does
+        /// for handler identity, so a handler that names <c>completion</c> serves messages mode.
         /// </summary>
         /// <exception cref="NoHandlerException">The provider is empty, or no handler matches.</exception>
         internal static ProviderHandler Select(IReadOnlyList<ProviderHandler> handlers, string provider, string mode)
@@ -257,7 +258,7 @@ namespace LaunchDarkly.AI.Server
             ProviderHandler? unscoped = null;
             foreach (var handler in handlers)
             {
-                if (handler.ProvidesFor.Mode != mode)
+                if (Modes.Normalize(handler.ProvidesFor.Mode) != mode)
                 {
                     continue;
                 }
