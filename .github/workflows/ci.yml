@@ -3,12 +3,10 @@ name: CI
 on:
   push:
     branches: [main, 'feat/**']
-    paths-ignore:
-      - '**.md' # Markdown-only changes don't need CI.
+  # No paths-ignore for Markdown: the doc-snippet tests and the docs build read the
+  # Markdown files, and a required check that never runs would block a docs-only PR.
   pull_request:
     branches: [main, 'feat/**']
-    paths-ignore:
-      - '**.md'
   workflow_call:
 
 permissions:
