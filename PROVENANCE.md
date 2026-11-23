@@ -29,7 +29,7 @@ The same command verifies `LaunchDarkly.AI.Server.ExtensionsAI` and `LaunchDarkl
 Below is a sample of expected output.
 
 ```
-Loaded digest sha256:... for file://LaunchDarkly.AI.Server.1.0.0.nupkg
+Loaded digest sha256:... for file://LaunchDarkly.AI.Server.0.1.0.nupkg
 Loaded 1 attestation from GitHub API
 
 The following policy criteria will be enforced:

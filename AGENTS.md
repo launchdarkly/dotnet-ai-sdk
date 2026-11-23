@@ -104,7 +104,7 @@ scripts/                     pack-check.sh (packaging check), api-update.sh (Pub
                              api-compat.sh (breaking-change check), required-members.cs (used by
                              api-compat.sh), api-check-selftest.sh
 docs-src/, docfx.json, index.md, toc.yml    API reference (docfx)
-.github/workflows/           CI, PR-title lint, docs, release (not run until the first push)
+.github/workflows/           CI, API compatibility, PR-title lint, release-please, release, docs, stale
 ```
 
 ## Build and checks
@@ -125,7 +125,7 @@ docs-src/, docfx.json, index.md, toc.yml    API reference (docfx)
 
 `TESTFRAMEWORK=net8.0 make test` runs one target framework. `BUILDFRAMEWORKS`
 does the same for the libraries. The pre-commit hook (`lefthook.yml`) runs
-`dotnet format --verify-no-changes`.
+`make format-check`.
 
 ## Public API
 
@@ -221,7 +221,10 @@ fine when C# needs a named type for a member, parameter or result.
 ### Layout
 One package per folder under `src/`, one test project per package under `test/`.
 The core never references a provider package. Experimental names live only in an
-`Experimental` namespace. Internals are `internal`; tests use the public API.
+`Experimental` namespace. Internals are `internal`; tests use the public API, plus
+the narrow test seams in `Internal/TestHooks.cs` (the client factory, the log
+adapter, installing a client and resetting the singleton), reached through
+`InternalsVisibleTo`.
 
 ### Naming
 PascalCase for types and members, two-letter acronyms upper-case (`AI`), longer
