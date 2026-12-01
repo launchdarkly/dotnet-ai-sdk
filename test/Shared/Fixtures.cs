@@ -56,6 +56,35 @@ namespace LaunchDarkly.AI.TestHelpers
 
         public static LdValue ToLdValue(JsonNode node) => LdValue.Parse(node.ToJsonString());
 
+        /// <summary>
+        /// A copy of an object value with the value at <paramref name="path"/> replaced, for values
+        /// that JSON text cannot produce on every target. A flag number that overflows a double
+        /// (1e400) is the case: the client reads it as infinity on .NET, while on .NET Framework its
+        /// JSON reader rejects the whole flag.
+        /// </summary>
+        /// <param name="value">The object value.</param>
+        /// <param name="replacement">The value to put at the path.</param>
+        /// <param name="path">The property names, outermost first.</param>
+        /// <returns>The edited copy.</returns>
+        public static LdValue WithValueAt(LdValue value, LdValue replacement, params string[] path)
+        {
+            if (path.Length == 0)
+            {
+                return replacement;
+            }
+
+            var builder = LdValue.BuildObject();
+            foreach (var entry in value.Dictionary)
+            {
+                builder.Set(entry.Key, entry.Value);
+            }
+
+            var rest = new string[path.Length - 1];
+            Array.Copy(path, 1, rest, 0, rest.Length);
+            builder.Set(path[0], WithValueAt(value.Get(path[0]), replacement, rest));
+            return builder.Build();
+        }
+
         public static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
         /// <summary>

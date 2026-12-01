@@ -2,6 +2,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using LaunchDarkly.AI.TestHelpers;
+using LaunchDarkly.Sdk;
 using Xunit;
 
 namespace LaunchDarkly.AI.Server.Tests
@@ -112,13 +113,29 @@ namespace LaunchDarkly.AI.Server.Tests
         [InlineData("\"3.0\"", null)]
         [InlineData("9223372036854775808", null)]
         [InlineData("1e300", null)]
-        [InlineData("1e400", null)]
         public async Task DotNetCoercionCases(string rawVersion, long? expected)
         {
             var response = await InvokeWithMeta("my-model", JsonNode.Parse(rawVersion));
 
             Assert.Equal("ok", response.Response);
             Assert.Equal(expected, response.TrackData.ModelVersion);
+        }
+
+        // A version of 1e400 overflows a double, so the client holds it as infinity. The infinity is
+        // built directly: on .NET Framework the client's JSON reader rejects 1e400 instead.
+        [Fact]
+        public async Task VersionThatOverflowsADoubleIsAbsent()
+        {
+            SetVariation(j => ((JsonObject)j["_ldMeta"]!)["modelKey"] = "my-model");
+            Fake.Variations[Fixtures.ConfigKey] = Fixtures.WithValueAt(
+                Fake.Variations[Fixtures.ConfigKey], LdValue.Of(double.PositiveInfinity), "_ldMeta", "modelVersion");
+
+            var response = await InvokeAsync(Returning("ok", Fixtures.Usage(("input_tokens", 1), ("output_tokens", 1))));
+
+            Assert.Equal("ok", response.Response);
+            Assert.Equal("my-model", response.TrackData.ModelKey);
+            Assert.Null(response.TrackData.ModelVersion);
+            Assert.All(AiEvents(), e => Assert.False(e.HasData("modelVersion")));
         }
 
         [Fact]
