@@ -13,10 +13,10 @@
       },
       "features": {
         "aiCompletionConfig": {
-          "introduced": "1.0"
+          "introduced": "0.1"
         },
         "aiTrackMetrics": {
-          "introduced": "1.0"
+          "introduced": "0.1"
         }
       }
     },
@@ -35,10 +35,10 @@
       },
       "features": {
         "aiCompletionConfig": {
-          "introduced": "1.0"
+          "introduced": "0.1"
         },
         "aiTrackMetrics": {
-          "introduced": "1.0"
+          "introduced": "0.1"
         }
       }
     },
@@ -57,7 +57,7 @@
       },
       "features": {
         "aiCompletionConfig": {
-          "introduced": "1.0"
+          "introduced": "0.1"
         }
       }
     }
