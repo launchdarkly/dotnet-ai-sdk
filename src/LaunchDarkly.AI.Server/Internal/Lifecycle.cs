@@ -313,7 +313,8 @@ namespace LaunchDarkly.AI.Server.Internal
             internal void Join() => _waiters++;
 
             /// <summary>
-            /// Waits for the attempt. Cancelling ends only this wait, and stops counting this caller.
+            /// Waits for the attempt. Cancelling ends only this wait, and stops counting this caller
+            /// before the cancellation reaches it.
             /// </summary>
             /// <param name="cancellationToken">Cancels this caller's wait.</param>
             /// <returns>The wait.</returns>
@@ -324,11 +325,16 @@ namespace LaunchDarkly.AI.Server.Internal
 
             private async Task<ILdAiClient> WaitCancellableAsync(CancellationToken cancellationToken)
             {
-                // The callback runs when the token is cancelled, at most once, and not after the
-                // registration is disposed. A cancel after the attempt finished changes nothing.
-                using (cancellationToken.Register(Leave))
+                try
                 {
                     return await Task.WaitForAsync(cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    // Also after the attempt finished, when the count is no longer read. Not a
+                    // callback on the token: the wait can end, and dispose such a registration,
+                    // before that callback runs.
+                    Leave();
                 }
             }
 
