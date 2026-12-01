@@ -171,6 +171,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             var ex = await Assert.ThrowsAsync<System.ArgumentException>(() =>
                 ChatClientMessages.InvokeAsync(Fixtures.ConfigKey, "hi", Fixtures.UserContext));
             Assert.Equal("options", ex.ParamName);
+            Assert.Contains("no default chat client", ex.Message, System.StringComparison.Ordinal);
         }
 
         [Fact]

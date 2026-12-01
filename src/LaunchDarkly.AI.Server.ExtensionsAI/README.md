@@ -109,7 +109,7 @@ All public types are in the `LaunchDarkly.AI.Server.ExtensionsAI` namespace.
 
 **`ChatClientHandlerOptions`**: `CaptureContent` (`bool?`, overrides `LdAi.Configure` for this handler) and `Providers` (the provider names this handler serves; `null` serves any).
 
-**`ChatClientMessagesOptions`**: `ChatClient` or `ChatClientFactory` (exactly one is required in this version), `Variables`, `History`, `ToolHandlers`, `Registry`, `CaptureContent` and `Providers`. With neither a client nor a factory, or with both, the call throws `ArgumentException` with `ParamName` `options`.
+**`ChatClientMessagesOptions`**: `ChatClient` or `ChatClientFactory` (exactly one is required in this version), `Variables`, `History`, `ToolHandlers`, `Registry`, `CaptureContent` and `Providers`. With neither a client nor a factory, or with both, the call throws `ArgumentException` with `ParamName` `options`. A default client built from the config's provider is planned for a later version.
 
 What a request sends:
 

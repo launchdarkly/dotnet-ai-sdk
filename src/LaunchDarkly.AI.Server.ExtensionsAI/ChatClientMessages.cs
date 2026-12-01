@@ -49,7 +49,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
         /// <param name="configKey">The AI Config key.</param>
         /// <param name="userInput">The user's input.</param>
         /// <param name="context">The evaluation context.</param>
-        /// <param name="options">The chat client (or client factory), and the other config and handler options. Required in this version: without a client or factory the call throws.</param>
+        /// <param name="options">The chat client (or client factory), and the other config and handler options. Required in this version: without a client or factory the call throws. A default client built from the config's provider is planned for a later version.</param>
         /// <param name="cancellationToken">Cancels the call.</param>
         /// <returns>The response, usage and tracking data.</returns>
         /// <exception cref="ArgumentException"><paramref name="options"/> gives no chat client and no client factory, or both;
@@ -69,7 +69,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
             LdAi.ReportUsage(PackageRegistration.ChatClientMessagesUsage, PackageInfo.Name, PackageInfo.Version);
             if (options == null || (options.ChatClient == null && options.ChatClientFactory == null))
             {
-                throw new ArgumentException("A chat client or a chat client factory is required.", nameof(options));
+                throw new ArgumentException("A chat client or a chat client factory is required: this version has no default chat client.", nameof(options));
             }
 
             if (options.ChatClient != null && options.ChatClientFactory != null)
