@@ -21,7 +21,8 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
         /// there are no messages. System-role messages are joined into one system message.</item>
         /// <item>Placeholders in the instructions and messages are resolved from the variables; unknown
         /// ones are kept.</item>
-        /// <item>System-role history is dropped.</item>
+        /// <item>System-role history is dropped, so a history of system messages alone counts as no
+        /// history below.</item>
         /// <item>Without history, the input is appended unless the last conversation message is a user
         /// turn, which already carries it. With history, a non-empty input is always appended, and an
         /// empty one only when the last turn is not a user turn.</item>
