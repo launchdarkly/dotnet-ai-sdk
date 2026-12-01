@@ -38,7 +38,8 @@ namespace LaunchDarkly.AI.Server
         /// exists. Concurrent first calls share one attempt; a failed attempt is not cached.
         /// </summary>
         /// <param name="options">The SDK key and connection options. A later call ignores them.</param>
-        /// <param name="cancellationToken">Cancels this caller's wait only, not the shared attempt.</param>
+        /// <param name="cancellationToken">Cancels this caller's wait only, not the shared attempt. When every
+        /// caller has cancelled by the time the client is built, that client is closed, not kept.</param>
         /// <returns>The AI client.</returns>
         /// <exception cref="LdAiException">No SDK key, or the LaunchDarkly client did not initialize.</exception>
         public static Task<ILdAiClient> InitClientAsync(InitOptions options, CancellationToken cancellationToken)

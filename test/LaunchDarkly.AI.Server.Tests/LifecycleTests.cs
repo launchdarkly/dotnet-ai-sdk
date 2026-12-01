@@ -241,6 +241,65 @@ namespace LaunchDarkly.AI.Server.Tests
         }
 
         [Fact]
+        public async Task CancellingEveryCallerClosesTheClientInsteadOfAdoptingIt()
+        {
+            using var release = new ManualResetEventSlim(false);
+            var building = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            OnBuild = (_, _) =>
+            {
+                building.TrySetResult(true);
+                release.Wait(TimeSpan.FromSeconds(10));
+            };
+            // Nothing waits on the attempt any more, so watch the client it builds.
+            var closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            NextClient.OnClose = () => closed.TrySetResult(true);
+            using var cts = new CancellationTokenSource();
+
+            var cancelled = LdAi.InitClientAsync(new InitOptions { SdkKey = "sdk-key" }, cts.Token);
+            // Wait until the attempt is inside the blocked build.
+            await building.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+            release.Set();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.Equal(1, Assert.Single(Built).Closes);
+            Assert.Throws<InvalidOperationException>(() => LdAi.GetClient());
+
+            OnBuild = null;
+            var client = await LdAi.InitClientAsync(new InitOptions { SdkKey = "sdk-key" });
+            Assert.Equal(2, Built.Count);
+            Assert.Same(Built[1], client.LdClient);
+        }
+
+        [Fact]
+        public async Task ACallMadeAfterEveryCallerCancelledJoinsTheAttempt()
+        {
+            using var release = new ManualResetEventSlim(false);
+            var building = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            OnBuild = (_, _) =>
+            {
+                building.TrySetResult(true);
+                release.Wait(TimeSpan.FromSeconds(10));
+            };
+            using var cts = new CancellationTokenSource();
+
+            var cancelled = LdAi.InitClientAsync(new InitOptions { SdkKey = "sdk-key" }, cts.Token);
+            // Wait until the attempt is inside the blocked build.
+            await building.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+            var later = LdAi.InitClientAsync(new InitOptions { SdkKey = "sdk-key" });
+            release.Set();
+
+            var client = await later;
+            var built = Assert.Single(Built);
+            Assert.Same(built, client.LdClient);
+            Assert.Equal(0, built.Closes);
+            Assert.Same(client, LdAi.GetClient());
+        }
+
+        [Fact]
         public async Task ShutdownDuringAnAttemptClosesTheClientItBuilds()
         {
             using var release = new ManualResetEventSlim(false);

@@ -73,6 +73,9 @@ namespace LaunchDarkly.AI.TestHelpers
         /// <summary>Number of Dispose (close) calls.</summary>
         public int Closes { get; private set; }
 
+        /// <summary>Runs on every Dispose (close) call, after <see cref="Closes"/> is counted.</summary>
+        public Action? OnClose { get; set; }
+
         /// <summary>The event name of every track call, in order, including the ones that threw.</summary>
         public IReadOnlyList<string> TrackAttempts
         {
@@ -197,6 +200,7 @@ namespace LaunchDarkly.AI.TestHelpers
         public void Dispose()
         {
             Closes++;
+            OnClose?.Invoke();
             if (CloseThrows)
             {
                 throw new InvalidOperationException("close exploded");

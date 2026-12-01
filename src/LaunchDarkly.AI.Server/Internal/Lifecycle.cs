@@ -65,7 +65,7 @@ namespace LaunchDarkly.AI.Server.Internal
             }
 
             LdAiClient? existing;
-            Task<ILdAiClient> attemptTask;
+            Attempt? attempt = null;
             lock (_lock)
             {
                 existing = _current;
@@ -83,11 +83,8 @@ namespace LaunchDarkly.AI.Server.Internal
                         _attempt = Attempt.Start(sdkKey, options ?? new InitOptions());
                     }
 
-                    attemptTask = _attempt.Task;
-                }
-                else
-                {
-                    attemptTask = Task.FromResult<ILdAiClient>(existing);
+                    attempt = _attempt;
+                    attempt.Join();
                 }
             }
 
@@ -95,10 +92,10 @@ namespace LaunchDarkly.AI.Server.Internal
             {
                 // Packages registered since the last init report now, on the already-initialized path.
                 ReportTo(existing.LdClient);
-                return attemptTask;
+                return Task.FromResult<ILdAiClient>(existing);
             }
 
-            return attemptTask.WaitForAsync(cancellationToken);
+            return attempt!.WaitAsync(cancellationToken);
         }
 
         /// <summary>
@@ -280,10 +277,15 @@ namespace LaunchDarkly.AI.Server.Internal
         }
 
         /// <summary>
-        /// One attempt to build and install the base client. Concurrent callers share it.
+        /// One attempt to build and install the base client. Concurrent callers share it. When
+        /// every caller has cancelled its wait by the time the client is built, the attempt closes
+        /// that client instead of installing it; a call that joins before then gets the client.
         /// </summary>
         private sealed class Attempt
         {
+            // The callers still waiting, under _lock. Read when the attempt finishes.
+            private int _waiters;
+
             private Attempt()
             {
             }
@@ -307,6 +309,37 @@ namespace LaunchDarkly.AI.Server.Internal
                 return attempt;
             }
 
+            /// <summary>Counts a caller that waits on this attempt. Called under <c>_lock</c>.</summary>
+            internal void Join() => _waiters++;
+
+            /// <summary>
+            /// Waits for the attempt. Cancelling ends only this wait, and stops counting this caller.
+            /// </summary>
+            /// <param name="cancellationToken">Cancels this caller's wait.</param>
+            /// <returns>The wait.</returns>
+            internal Task<ILdAiClient> WaitAsync(CancellationToken cancellationToken)
+            {
+                return cancellationToken.CanBeCanceled ? WaitCancellableAsync(cancellationToken) : Task;
+            }
+
+            private async Task<ILdAiClient> WaitCancellableAsync(CancellationToken cancellationToken)
+            {
+                // The callback runs when the token is cancelled, at most once, and not after the
+                // registration is disposed. A cancel after the attempt finished changes nothing.
+                using (cancellationToken.Register(Leave))
+                {
+                    return await Task.WaitForAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            private void Leave()
+            {
+                lock (_lock)
+                {
+                    _waiters--;
+                }
+            }
+
             private ILdAiClient Run(string sdkKey, InitOptions options)
             {
                 ILdClient client;
@@ -322,6 +355,7 @@ namespace LaunchDarkly.AI.Server.Internal
 
                 LdAiClient? installed = null;
                 var replaced = false;
+                var unwanted = false;
                 lock (_lock)
                 {
                     if (!ReferenceEquals(_attempt, this))
@@ -332,7 +366,13 @@ namespace LaunchDarkly.AI.Server.Internal
                     else
                     {
                         _attempt = null;
-                        if (client.Initialized)
+                        if (_waiters == 0)
+                        {
+                            // Every caller cancelled: keeping the client would hold a connection
+                            // nobody asked for. The next call starts a new attempt.
+                            unwanted = true;
+                        }
+                        else if (client.Initialized)
                         {
                             installed = new LdAiClient(client);
                             _current = installed;
@@ -345,6 +385,8 @@ namespace LaunchDarkly.AI.Server.Internal
                     Close(client);
                     throw new LdAiException(replaced
                         ? "LaunchDarkly AI client initialization was abandoned: the SDK was shut down or given a client while it ran."
+                        : unwanted
+                        ? "LaunchDarkly AI client initialization was abandoned: every caller waiting on it was cancelled."
                         : "The LaunchDarkly client failed to initialize. Check the SDK key and the connection to LaunchDarkly.");
                 }
 
