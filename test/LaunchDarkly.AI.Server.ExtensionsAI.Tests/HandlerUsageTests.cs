@@ -37,6 +37,16 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
                 case "ChatClientMessages.InvokeAsync":
                     await ChatClientMessages.InvokeAsync(Fixtures.ConfigKey, "hi", Fixtures.UserContext, new ChatClientMessagesOptions { ChatClient = Chat });
                     break;
+                case "ChatClientResolver.ResolveChatOptionsAsync":
+                    var resolved = await ChatClientResolver.ResolveChatOptionsAsync(new ResolveChatOptionsArgs
+                    {
+                        Key = Fixtures.ConfigKey,
+                        Context = Fixtures.UserContext,
+                        LinkedVariation = "v1",
+                        ChatClient = Chat,
+                    });
+                    await resolved.ChatClient.GetResponseAsync("hi", resolved.Options);
+                    break;
                 default:
                     throw new Xunit.Sdk.XunitException($"No call is defined for usage-table row {name}.");
             }
@@ -105,7 +115,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
         public void EveryRowNamesAnExportedMember()
         {
             var rows = UsageTable.Read();
-            Assert.Equal(2, rows.Count);
+            Assert.Equal(3, rows.Count);
             Assert.All(rows, row => Assert.True(UsageTable.IsExported(typeof(ChatClientHandler).Assembly, row), row.Name));
             Assert.All(rows.SelectMany(r => r.Ids), id => Assert.StartsWith("extensionsai-messages.", id, StringComparison.Ordinal));
         }

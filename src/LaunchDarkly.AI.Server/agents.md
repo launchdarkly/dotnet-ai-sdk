@@ -15,6 +15,7 @@ The architectural contract of the core package, for contributors and coding agen
 | `InitOptions.cs` | SDK key, base URIs and start wait time for `InitClientAsync`. |
 | `SdkOptions.cs` | Process-wide defaults set with `Configure` (content capture). |
 | `Config.cs` | `ConfigArgs`, the bound `Config` and its `InvokeAsync` flow, and handler selection. |
+| `ResolvePrompt.cs` | Code-defined prompts, the prompt form: `Prompt`, `ResolvePromptArgs`, `ResolvedPrompt` and its `TrackAsync`, `TrackedOutput`, `ResolvedSource`. |
 | `Handlers.cs` | The handler contract: `ProvidesFor`, `HandlerRequest`, `HandlerResult`, `CreateHandlerOptions`, `ProviderHandler`. |
 | `Registry.cs` | The caller-owned set of handlers and tools, with replacement by identity and `Compose`. |
 | `Tools.cs` | `ToolHandler`, `FunctionTool`, `NativeTool`, and tool scoping and tracking wrappers. |
@@ -22,6 +23,7 @@ The architectural contract of the core package, for contributors and coding agen
 | `Exceptions.cs` | `LdAiException` and its subclasses. |
 | `SdkInfo.cs` | The SDK's name, version and language as reported in telemetry. |
 | `Internal/BedrockModelId.cs` | The Bedrock cross-region inference-profile prefix rule for model IDs. |
+| `Internal/CodeDefined.cs` | What every code-defined resolve form shares: the one flag evaluation and the behavior table (`CodeResolver`, `CodeResolution`), the prompt-shape conversion and drift fingerprint (`PromptShape`), and one tracked run (`CodeRun`). |
 | `Internal/ConfigParser.cs` | Validates a variation and reads it into `AiConfig` and `VariationMeta`. |
 | `Internal/EnvironmentIdHook.cs` | The client hook that reads the environment ID during the SDK's own config evaluation. |
 | `Internal/InternalEvents.cs` | The SDK's own telemetry events, sent on an anonymous internal context. |
@@ -50,7 +52,7 @@ The public types, all in `LaunchDarkly.AI.Server` (the exact members are in `Pub
 
 ```text
 LdAi                 InitClientAsync, GetClient, ShutdownAsync, Configure, Config,
-                     InspectConfigAsync, CreateHandler, ParseTemplate,
+                     InspectConfigAsync, ResolvePromptAsync, CreateHandler, ParseTemplate,
                      RegisterAiSdkPackage, ReportUsage (hidden: for provider packages)
 ILdAiClient          Config, InspectConfigAsync, ShutdownAsync, LdClient
 InitOptions          SdkOptions
@@ -61,6 +63,7 @@ ToolHandler          FunctionTool  NativeTool
 AiConfig             ModelConfig  ProviderConfig  ConfigMessage  ToolDefinition  VariationMeta
 HistoryMessage       MessageRoles
 ProviderResponse     TokenUsage  InputTokenDetails  TrackData  InspectResult
+ResolvePromptArgs    Prompt  ResolvedPrompt  TrackedOutput  ResolvedSource
 LdAiException        AiConfigNotFoundException  AiConfigDisabledException
                      NoHandlerException  ConfigureLockedException
 ```
@@ -85,6 +88,14 @@ LdAiException        AiConfigNotFoundException  AiConfigDisabledException
 6. Scope the tools to the ones the variation attaches (local tools win over the registry's), and wrap each to track its call. A `NativeTool` becomes a tracking stub.
 7. Build the handler's variables: the caller's, plus `ldContext` and the tracking entries the span helpers read.
 8. Run the handler. Its exception is tracked as an error and rethrown. Otherwise track the duration, success and normalized usage, and return the response, parsed as JSON when the variation sets `outputFormat`.
+
+**Code-defined prompts** (`ResolvePrompt.cs`, `Internal/CodeDefined.cs`). The app keeps its prompt in code and runs its provider itself; the code's values are the default and LaunchDarkly decides per request. Every resolve form (this one, and `ChatClientResolver` in `LaunchDarkly.AI.Server.ExtensionsAI`) goes through `CodeResolver`:
+
+1. Report the form's usage ID, then validate: an empty key or linked variation throws `ArgumentException`. Nothing else throws, apart from cancellation.
+2. Get the LaunchDarkly client (lazy init) and evaluate once with `JsonVariationDetail`, through `EnvironmentIdHook.Evaluate` so each run's `TrackData` carries the environment ID, as `InvokeAsync`'s does. Unreachable (no client, not initialized, `CLIENT_NOT_READY`, or the client throws), missing, invalid and disabled each give the fallback: the code's own values, no events, no spans, logged once per process per config key (info for disabled, warning otherwise).
+3. The served variation's key equals `LinkedVariation` (ordinal) and `VariationMeta.ManagedInCode` is not `false`: the linked row (code-owned). `ConfigParser` sets `ManagedInCode` only from a JSON boolean; absent and non-boolean values stay `null`, which is code-owned. When it is `false` (LaunchDarkly owns the linked variation, for example after a detach), the row is step 4's, under the linked variation's key and version, with one info line per variation version and no drift. It is read from each evaluation, never cached. The code's values come back unchanged and unrendered, tracked under that variation. When the code's prompt or model differs from the served copy (trailing whitespace trimmed), each run's root span has `launchdarkly.code.drift = true` and an info line is logged once per variation version.
+4. Any other key, or the LaunchDarkly-owned linked variation: the variation's prompt (rendered with the variables and `ldContext`, converted to the code's shape), model, provider and parameters (merged key by key over the code's). In the prompt form every served variation maps: one with neither instructions nor messages (classifiers only) gives an empty prompt in the code's shape. A variation the `IChatClient` form cannot run (see its agents.md), or a failure in the SDK while mapping, gives the fallback with one warning (or error).
+5. Each `TrackAsync` (or, in the `IChatClient` form, each call on the wrapped client) is one run (`CodeRun`): a new run ID, an `invoke_agent` root with the `feature_flag` event and a `chat` span, then duration, success or error, and token counts above zero, as `InvokeAsync` tracks them. In the prompt form `gen_ai.system` and `gen_ai.provider.name` are the same resolved provider name (the code's `Provider`, else the variation's), since no framework sits between the app and its provider, and token counts come only from the `describe` callback: without it a run tracks no tokens, logged once per config key at debug. A judge configuration logs the once-per-key warning; judges and shadows do not run yet. Tracking never fails the run.
 
 The handler contract a provider package implements: a `ProviderHandler` built with `LdAi.CreateHandler(ProvidesFor, Func<HandlerRequest, CancellationToken, Task<HandlerResult>>)`. The request's `Config`, `UserInput`, `ToolHandlers`, `Variables` and `History` are its four contract parameters plus history. Agent graphs (`graph()`) are not in .NET yet.
 

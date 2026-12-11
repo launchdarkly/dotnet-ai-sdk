@@ -28,6 +28,9 @@ namespace LaunchDarkly.AI.Server.Internal
         /// <summary>The output token count event.</summary>
         internal const string TokensOutput = "$ld:ai:tokens:output";
 
+        /// <summary>The tool call event, one per call, keyed by the tool key.</summary>
+        internal const string ToolCall = "$ld:ai:tool_call";
+
         /// <summary>
         /// Builds the tracking data for one run of <paramref name="config"/>, with a new run ID and
         /// the pinned model config's key and version when the variation has them.
@@ -137,6 +140,26 @@ namespace LaunchDarkly.AI.Server.Internal
 
             Track(client, DurationTotal, context, payload, duration.TotalMilliseconds);
             Track(client, GenerationError, context, payload, 1);
+        }
+
+        /// <summary>
+        /// Tracks one tool call under the run's tracking data. A failure is logged and never reaches
+        /// the tool's caller.
+        /// </summary>
+        /// <param name="client">The LaunchDarkly client.</param>
+        /// <param name="context">The evaluation context.</param>
+        /// <param name="data">The run's tracking data.</param>
+        /// <param name="toolKey">The tool key.</param>
+        internal static void TrackToolCall(ILdClient client, Context context, TrackData data, string toolKey)
+        {
+            try
+            {
+                Track(client, ToolCall, context, ToEventData(data with { ToolKey = toolKey }), 1);
+            }
+            catch (Exception e)
+            {
+                SdkLog.Logger.Warn("Could not track a tool call: {0}", e.Message);
+            }
         }
 
         /// <summary>

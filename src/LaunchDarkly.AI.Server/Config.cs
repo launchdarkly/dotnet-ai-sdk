@@ -41,8 +41,6 @@ namespace LaunchDarkly.AI.Server
     /// </remarks>
     public sealed class Config
     {
-        private const string ToolCallEvent = "$ld:ai:tool_call";
-
         private readonly string _key;
         private readonly IReadOnlyList<ProviderHandler> _localHandlers;
         private readonly IReadOnlyDictionary<string, ToolHandler>? _localTools;
@@ -105,7 +103,7 @@ namespace LaunchDarkly.AI.Server
             var trackData = InvokeTracking.CreateTrackData(config, meta) with { EnvironmentId = environmentId };
 
             var scoped = ToolRouting.Scope(config.Tools, ResolveTools());
-            var tools = ToolRouting.Wrap(scoped, toolKey => TrackToolCall(client, context, trackData, toolKey));
+            var tools = ToolRouting.Wrap(scoped, toolKey => InvokeTracking.TrackToolCall(client, context, trackData, toolKey));
 
             var handlerVariables = Variables.WithContext(
                 variables,
@@ -218,19 +216,6 @@ namespace LaunchDarkly.AI.Server
             }
 
             return merged;
-        }
-
-        /// <summary>Tracks one tool call. A tracking failure is logged and never reaches the tool's caller.</summary>
-        private static void TrackToolCall(ILdClient client, Context context, TrackData trackData, string toolKey)
-        {
-            try
-            {
-                InvokeTracking.Track(client, ToolCallEvent, context, InvokeTracking.ToEventData(trackData with { ToolKey = toolKey }), 1);
-            }
-            catch (Exception e)
-            {
-                SdkLog.Logger.Warn("Could not track a tool call: {0}", e.Message);
-            }
         }
     }
 

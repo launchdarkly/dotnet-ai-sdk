@@ -11,9 +11,13 @@ Pre-1.0 beta for testing; APIs may change before 1.0. 0.x versions are released
 to NuGet as betas (none is published yet; until the first release, build from
 source or use a local `dotnet pack` feed). The 0.1.0 beta runs messages-mode AI
 Configs through an `IChatClient`, blocking (no streaming), with tools, history,
-structured output, tracking and spans. Agent mode, streaming, graphs, judges and
-the OpenTelemetry setup package are not in .NET yet. The README's "What works so
-far" is the user-facing list.
+structured output, tracking and spans. Agent mode, streaming, graphs, judges,
+shadows and the OpenTelemetry setup package are not in .NET yet. The README's
+"What works so far" is the user-facing list.
+
+**In progress:** code-defined prompts (`LdAi.ResolvePromptAsync`,
+`ChatClientResolver.ResolveChatOptionsAsync`) for apps that call their provider
+themselves. They aren't in a release yet, and their behavior may change.
 
 ## Packages
 

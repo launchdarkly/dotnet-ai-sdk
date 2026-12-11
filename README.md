@@ -27,7 +27,9 @@ This beta (0.1.0) supports messages-mode AI Configs through an `IChatClient`, wi
 - **`LdAi.InspectConfigAsync`**, **`LdAi.ParseTemplate`** and **`LdAi.CreateHandler`** for custom handlers.
 - **Spans** through the `LaunchDarkly.AI.Server` `ActivitySource` (see [Telemetry](#telemetry)).
 
-Not yet in .NET: streaming, agent-mode handlers, agent graphs, judges (a variation with a judge configuration runs no judge and logs one warning per config key), conversation IDs and the OpenTelemetry setup package. Each arrives in a later 0.x release.
+**In progress:** code-defined prompts (`LdAi.ResolvePromptAsync`, `ChatClientResolver.ResolveChatOptionsAsync`) for apps that call their provider themselves. They aren't in a release yet, and their behavior may change.
+
+Not yet in .NET: streaming, agent-mode handlers, agent graphs, judges (a variation with a judge configuration runs no judge and logs one warning per config key), shadow runs, conversation IDs and the OpenTelemetry setup package. Each arrives in a later 0.x release.
 
 <!-- experimental-features:start (generated; do not edit by hand) -->
 Experimental features: None.

@@ -2,3 +2,4 @@
 # form "Type.Member  usage=<id>[,<id>]". The usage tests read it as theory data.
 ChatClientHandler.Create  usage=extensionsai-messages.createChatClientMessagesHandler
 ChatClientMessages.InvokeAsync  usage=extensionsai-messages.chatClientMessages
+ChatClientResolver.ResolveChatOptionsAsync  usage=extensionsai-messages.resolveChatOptions

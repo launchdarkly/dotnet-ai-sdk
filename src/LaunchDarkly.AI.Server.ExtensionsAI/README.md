@@ -91,6 +91,36 @@ var response = await ChatClientMessages.InvokeAsync(
     new ChatClientMessagesOptions { ChatClient = chatClient });
 ```
 
+### Code-defined prompts
+
+To get runtime control over a prompt you keep in code, pass your own `ChatOptions`, messages and `IChatClient` through `ChatClientResolver.ResolveChatOptionsAsync` (one call); without that call, prompts synced with `ldcli` get offline evaluations and visibility only. Your code's prompt is the default, and LaunchDarkly decides per request:
+
+- **The linked variation** (`LinkedVariation`, the key `ldcli sync prompts link` prints) is served and code-owned: your own content runs, tracked under that variation. When LaunchDarkly's copy differs, the root span carries `launchdarkly.code.drift = true` and the SDK logs it once per variation version.
+- **The linked variation is owned by LaunchDarkly** (`_ldMeta.managedInCode` is `false`, for example after `ldcli sync prompts detach`): LaunchDarkly's content is applied to a copy, as for another variation, with `Source` `variation`, and edits in LaunchDarkly reach production with no deploy. A missing or non-boolean `managedInCode` means code-owned. Ownership is read on every evaluation.
+- **Another variation** is served (a duplicate, a guarded rollout's candidate, an experiment arm): a copy of your options gets its instructions, model id, parameters and tool selection. Your objects are never changed.
+- **The config is off, missing, unreachable or invalid**, or the variation is on another `Provider` than yours: your own objects come back, nothing is tracked, and the condition is logged once. There is no kill switch: check `LdAi.InspectConfigAsync` to stop the agent from LaunchDarkly.
+
+Call the returned `ChatClient`: each call, with `GetResponseAsync` or `GetStreamingResponseAsync`, is one run, tracked like `InvokeAsync` (duration, success or error, tokens, one run ID, spans), and the wrapped tools report each call when the client runs a tool loop. A call is one `chat` span, even when a tool loop inside your client (`UseFunctionInvocation()`) makes several model turns: the `execute_tool` spans sit under the run's root, not beside one `chat` span per turn as with `ChatClientHandler`. A tool call is tracked under the tool's name when it is a tool key of the served variation; another tool gets its span but no tool-call event. A streamed call takes its tokens from the streamed usage, and its tool calls are tracked as in a blocking call; time to first token is not recorded yet. A stream you stop reading early ends as a success.
+
+<!-- snippet: resolve-chat-options -->
+```csharp
+// The app's own prompt, options and client, linked to an AI Config with ldcli.
+var options = new ChatOptions { ModelId = "gpt-4o-mini", Instructions = "You answer questions about feature flags." };
+var messages = new List<ChatMessage> { new ChatMessage(ChatRole.User, question) };
+
+// One call: LaunchDarkly decides per request what runs, and the returned client tracks it.
+var resolved = await ChatClientResolver.ResolveChatOptionsAsync(new ResolveChatOptionsArgs
+{
+    Key = "my-ai-config",
+    Context = Context.New("user-123"),
+    LinkedVariation = "code",
+    ChatClient = chatClient,
+    Options = options,
+    Messages = messages,
+});
+var response = await resolved.ChatClient.GetResponseAsync(resolved.Messages!, resolved.Options);
+```
+
 The [examples](https://github.com/launchdarkly/dotnet-ai-sdk/tree/main/examples) run this handler against a scripted `IChatClient`, with no network access.
 
 ## Environment variables

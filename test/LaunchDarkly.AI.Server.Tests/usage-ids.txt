@@ -3,3 +3,4 @@
 Config.InvokeAsync  usage=client.config.invoke
 LdAi.CreateHandler  usage=client.createHandler
 LdAi.InspectConfigAsync  usage=client.inspectConfig
+LdAi.ResolvePromptAsync  usage=client.resolvePrompt

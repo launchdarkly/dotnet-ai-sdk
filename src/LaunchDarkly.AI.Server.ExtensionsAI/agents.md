@@ -4,7 +4,7 @@ The architectural contract of the `IChatClient` handler package, for contributor
 
 ## Role and tier
 
-**Tier 1, a handler.** `ChatClientHandler` provides for `["*", "messages"]` (`ProvidesFor.Wildcard`, `HandlerModes.Messages`): any provider in messages mode, optionally scoped to a provider list. It runs a request on a caller-supplied `Microsoft.Extensions.AI` `IChatClient` and never depends on a concrete chat client package. Its helper-usage IDs are `extensionsai-messages.createChatClientMessagesHandler` and `extensionsai-messages.chatClientMessages`. Each public entry point registers the package and reports its usage ID as its first statement, before any argument check, so a call that fails still reports.
+**Tier 1, a handler.** `ChatClientHandler` provides for `["*", "messages"]` (`ProvidesFor.Wildcard`, `HandlerModes.Messages`): any provider in messages mode, optionally scoped to a provider list. It runs a request on a caller-supplied `Microsoft.Extensions.AI` `IChatClient` and never depends on a concrete chat client package. It also has the `IChatClient` form of code-defined prompts, `ChatClientResolver.ResolveChatOptionsAsync`. Its helper-usage IDs are `extensionsai-messages.createChatClientMessagesHandler`, `extensionsai-messages.chatClientMessages` and `extensionsai-messages.resolveChatOptions`. Each public entry point registers the package and reports its usage ID as its first statement, before any argument check, so a call that fails still reports.
 
 ## File map
 
@@ -12,6 +12,7 @@ The architectural contract of the `IChatClient` handler package, for contributor
 |---|---|
 | `ChatClientHandler.cs` | `ChatClientHandler.Create` (client or client factory) and `ChatClientHandlerOptions`. |
 | `ChatClientMessages.cs` | `ChatClientMessages.InvokeAsync`, which builds the handler and invokes a config in one call, and its options. |
+| `ChatClientResolver.cs` | `ChatClientResolver.ResolveChatOptionsAsync`, `ResolveChatOptionsArgs` and `ResolvedChatOptions`: code-defined prompts on the app's own `ChatOptions`, messages and `IChatClient`. |
 | `PackageInfo.cs` | The package ID and version this package registers and reports. |
 | `Internal/ChatClientRunner.cs` | Runs one request: resolves the client, builds the prompt, tools and options, runs the tool loop under the `invoke_agent` span, returns the last turn's text and the summed usage. |
 | `Internal/PromptBuilder.cs` | Builds the messages: system prompt, config messages, history, user input. |
@@ -20,6 +21,7 @@ The architectural contract of the `IChatClient` handler package, for contributor
 | `Internal/OfferedTools.cs` | Selects the tools offered to the model and runs a tool call, failing closed on a tool that was not offered. |
 | `Internal/ToolLoop.cs` | The `IToolLoop` seam, the model-turn and tool-call delegates, and the loop request. |
 | `Internal/FunctionInvokingToolLoop.cs` | The tool loop on `FunctionInvokingChatClient`. |
+| `Internal/TrackedChatClient.cs` | The wrapped chat client (one tracked run per call, streaming included) and the wrapped tools (`TrackedFunction`), which report their calls to the run in flight. |
 | `Internal/PackageRegistration.cs` | Registers the package with the core package; holds the helper-usage IDs. |
 | `Internal/IsExternalInit.cs` | Lets netstandard2.0 compile init-only setters and records. |
 
@@ -34,6 +36,10 @@ ChatClientHandlerOptions    CaptureContent, Providers
 ChatClientMessages          InvokeAsync(configKey, userInput, context, options, cancellationToken)
 ChatClientMessagesOptions   ChatClient, ChatClientFactory, Variables, History, ToolHandlers,
                             Registry, CaptureContent, Providers
+ChatClientResolver          ResolveChatOptionsAsync(args, cancellationToken)
+ResolveChatOptionsArgs      Key, Context, LinkedVariation, ChatClient, Options, Messages, Provider,
+                            Variables, CaptureContent
+ResolvedChatOptions         Options, Messages, ChatClient, Source, VariationKey
 ```
 
 ## Implementation details
@@ -47,6 +53,14 @@ How the handler consumes the four contract parameters of `HandlerRequest`:
 - **`History`** (text only): placed after the config's messages; system-role turns are dropped.
 
 The result's `Output` is the visible text of the last model turn (reasoning and other content are left out); `Usage` is the sum over every turn. The `invoke_agent` span writes the run's usage only when some turn reported usage (a `chat` span always writes its turn's, zeros included), and on a failure it writes the usage so far before recording the error. What happens at `FunctionInvokingChatClient`'s iteration limit is the client's default for now: the last turn goes without tools, and no error is raised.
+
+**Code-defined prompts** (`ChatClientResolver.cs`). The behavior table is the core package's (`Internal/CodeDefined.cs`, see its agents.md). This form adds:
+
+- **Ownership** comes from the core: a linked variation with `_ldMeta.managedInCode` `false` runs as another variation (the rules below), with `Source` `variation`.
+- **The code's prompt** is `ChatOptions.Instructions` when set, otherwise the system messages in `Messages`. Another variation's instructions (its system messages joined with a newline; other messages dropped with one warning) go back where the code's were: `Instructions` on a copy of the options, or, in a copy of the list, one system message in the first system message's place, with the code's other system messages dropped where they are.
+- **Another variation** sets `ModelId` (with the Bedrock prefix rule), and the forwarded `model.parameters` are merged over the copy field by field with the handler's allowlist (`ChatOptionsBuilder.ApplyParameters`). When it has a `tools` field, the code's function tools are filtered to its keys, by name, with its descriptions; hosted tools stay, and a variation tool the code lacks is dropped with one warning. Without one the tools are unchanged. `outputFormat` is never applied.
+- **Cannot run:** `Provider`, when set, must match the variation's provider (ignoring case, Bedrock spellings equal), and the variation must have instructions or messages.
+- **Tracking:** the returned `ChatClient` is a `DelegatingChatClient` over the app's client. Each `GetResponseAsync` or `GetStreamingResponseAsync` call is one run, with one `chat` span for the call, usage from the response (from the streamed updates when streaming), and success, or error when the call throws. A stream the app stops reading early ends as a success. Time to first token is not recorded: the SDK has no tracker for it yet. A tool loop inside the app's client is inside that call, so it is one `chat` span, not one per model turn as on the handler path. An iterator body resumes on its caller's execution context, so the streaming path sets the run marker around each `MoveNextAsync` into the app's stream (where a tool loop runs its tools) and restores the caller's value before each `yield`. The copy's `AIFunction` tools are wrapped (`TrackedFunction`): a call made during a run writes an `execute_tool` span under its root (`error.type` `tool_error` when it fails, except for a cancellation) and, when the function's name is a tool key of the served variation, a `$ld:ai:tool_call` event under that key; outside a run they only call the function. Disposing the wrapper does not dispose the app's client.
 
 ## OTel setup
 
