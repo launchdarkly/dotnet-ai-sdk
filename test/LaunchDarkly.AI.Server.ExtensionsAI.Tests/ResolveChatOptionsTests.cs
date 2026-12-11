@@ -637,10 +637,10 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
         }
 
         [Fact]
-        public async Task AStreamingCall_PassesThroughUntracked_AndLogsOnce()
+        public async Task AStreamingCall_IsOneTrackedRun_WithTheStreamedUsage()
         {
             var fake = Serve();
-            _chat.ThenText("streamed", FakeChatClient.Usage(2, 3)).ThenText("again");
+            _chat.ThenText("streamed", FakeChatClient.Usage(2, 3));
             using var spans = new SpanRecorder();
             var resolved = await ChatClientResolver.ResolveChatOptionsAsync(Args(CodeOptions()));
 
@@ -650,23 +650,32 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
                 text += update.Text;
             }
 
-            await foreach (var update in resolved.ChatClient.GetStreamingResponseAsync("hi", resolved.Options))
-            {
-                text += update.Text;
-            }
-
-            Assert.Equal("streamedagain", text);
-            Assert.Empty(AiEvents(fake));
-            Assert.Empty(spans.Finished);
-            Assert.Single(Logged(LogLevel.Info), m => m.Contains("streaming") && m.Contains(Fixtures.ConfigKey));
+            Assert.Equal("streamed", text);
+            var success = Assert.Single(fake.Events("$ld:ai:generation:success"));
+            Assert.Equal("v1", success.DataString("variationKey"));
+            Assert.Single(fake.Events("$ld:ai:duration:total"));
+            Assert.Equal(5.0, Assert.Single(fake.Events("$ld:ai:tokens:total")).Metric);
+            Assert.Equal(2.0, Assert.Single(fake.Events("$ld:ai:tokens:input")).Metric);
+            Assert.Equal(3.0, Assert.Single(fake.Events("$ld:ai:tokens:output")).Metric);
+            var chat = spans.Single("chat code-model");
+            Assert.Equal(spans.Root.SpanId, chat.ParentSpanId);
+            Assert.Equal(2L, chat.Attr("gen_ai.usage.input_tokens"));
+            Assert.Equal(3L, spans.Root.Attr("gen_ai.usage.output_tokens"));
+            var runIds = AiEvents(fake).Select(e => e.DataString("runId")).Distinct().ToList();
+            Assert.Equal(spans.Root.AttrString("launchdarkly.run.id"), Assert.Single(runIds));
+            Assert.Empty(spans.Open);
         }
 
         [Fact]
-        public async Task AStreamingToolLoop_RunsTheToolUntracked_AndLeavesNoRunBehind()
+        public async Task AStreamingToolLoop_TracksItsToolCallsAcrossYield_AndLeavesNoRunBehind()
         {
-            var fake = Serve(j => j["tools"] = new JsonObject { ["lookup"] = Fixtures.ToolJson("lookup") });
+            var fake = Serve(j =>
+            {
+                j["tools"] = new JsonObject { ["lookup"] = Fixtures.ToolJson("lookup") };
+                j["model"] = new JsonObject { ["name"] = "code-model" };
+            });
             var ran = new List<string>();
-            _chat.ThenToolCall("lookup", new Dictionary<string, object?> { ["q"] = "flags" }, "call-1").ThenText("done");
+            _chat.ThenToolCall("lookup", new Dictionary<string, object?> { ["q"] = "flags" }, "call-1").ThenText("done", FakeChatClient.Usage(5, 6));
             var app = new ChatClientBuilder(_chat).UseFunctionInvocation().Build();
             using var spans = new SpanRecorder();
             var resolved = await ChatClientResolver.ResolveChatOptionsAsync(new ResolveChatOptionsArgs
@@ -681,15 +690,50 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             var text = "";
             await foreach (var update in resolved.ChatClient.GetStreamingResponseAsync("look it up", resolved.Options))
             {
+                // The caller's flow never sees the run between updates.
+                Assert.Null(Internal.TrackedChatClient.Current);
                 text += update.Text;
             }
 
-            await ((AIFunction)resolved.Options!.Tools![0]).InvokeAsync(new AIFunctionArguments { ["q"] = "after" });
-
             Assert.Equal("done", text);
-            Assert.Equal(new[] { "flags", "after" }, ran);
-            Assert.Empty(AiEvents(fake));
-            Assert.Empty(spans.Finished);
+            Assert.Equal(new[] { "flags" }, ran);
+            var root = spans.Root;
+            var tool = spans.Single("execute_tool lookup");
+            Assert.Equal(root.SpanId, tool.ParentSpanId);
+            Assert.Equal("call-1", tool.AttrString("gen_ai.tool.call.id"));
+            Assert.Equal("found flags", tool.AttrString("gen_ai.tool.call.result"));
+            Assert.Equal("lookup", Assert.Single(fake.Events("$ld:ai:tool_call")).DataString("toolKey"));
+            Assert.Single(fake.Events("$ld:ai:generation:success"));
+            // Both streamed turns: the tool call (1 + 1) and the answer (5 + 6).
+            Assert.Equal(13.0, Assert.Single(fake.Events("$ld:ai:tokens:total")).Metric);
+            var runIds = AiEvents(fake).Select(e => e.DataString("runId")).Distinct().ToList();
+            Assert.Equal(root.AttrString("launchdarkly.run.id"), Assert.Single(runIds));
+            Assert.Empty(spans.Open);
+
+            // After the stream, the tool is outside any run again.
+            await ((AIFunction)resolved.Options!.Tools![0]).InvokeAsync(new AIFunctionArguments { ["q"] = "after" });
+            Assert.Single(fake.Events("$ld:ai:tool_call"));
+        }
+
+        [Fact]
+        public async Task AStreamThatFails_TracksAnErrorAndRethrows()
+        {
+            var fake = Serve();
+            _chat.ThenThrow(new TimeoutException("slow"));
+            using var spans = new SpanRecorder();
+            var resolved = await ChatClientResolver.ResolveChatOptionsAsync(Args(CodeOptions()));
+
+            await Assert.ThrowsAsync<TimeoutException>(async () =>
+            {
+                await foreach (var update in resolved.ChatClient.GetStreamingResponseAsync("hi", resolved.Options))
+                {
+                }
+            });
+
+            Assert.Single(fake.Events("$ld:ai:generation:error"));
+            Assert.Empty(fake.Events("$ld:ai:generation:success"));
+            Assert.Equal(System.Diagnostics.ActivityStatusCode.Error, spans.Root.Status);
+            Assert.Empty(spans.Open);
         }
 
         [Theory]

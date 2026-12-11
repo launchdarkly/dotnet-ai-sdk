@@ -1,20 +1,21 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using LaunchDarkly.AI.Server.Internal;
-using LaunchDarkly.Logging;
 using Microsoft.Extensions.AI;
 
 namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
 {
     /// <summary>
-    /// The app's chat client, wrapped so that each <c>GetResponseAsync</c> call on it is one tracked run
+    /// The app's chat client, wrapped so that each call on it is one tracked run
     /// of a resolved code-defined prompt: an <c>invoke_agent</c> root with one <c>chat</c> span for the
     /// call (a tool loop inside the app's client is inside that one span), the duration, success or
     /// error and token events, and the tool calls the wrapped tools report while the call is in
-    /// flight. A streaming call passes through untracked. Disposing it does not dispose the app's client.
+    /// flight. A streaming call is tracked the same way, from the streamed updates; time to first
+    /// token is not recorded yet. Disposing it does not dispose the app's client.
     /// </summary>
     internal sealed class TrackedChatClient : DelegatingChatClient
     {
@@ -72,26 +73,100 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
             return response;
         }
 
-        /// <summary>
-        /// Passes the stream through untracked: streaming is not in this package yet. Logged once per
-        /// config key at info.
-        /// </summary>
-        /// <param name="messages">The messages.</param>
-        /// <param name="options">The options.</param>
-        /// <param name="cancellationToken">Cancels the stream.</param>
-        /// <returns>The app's client's stream, unchanged.</returns>
-        public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        /// <inheritdoc/>
+        public override async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
-            CancellationToken cancellationToken = default)
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            CodeResolver.LogOnce(
-                LogLevel.Info,
-                "streaming",
-                _resolution.Key,
-                "A streaming call on the chat client resolved for AI Config \"{0}\" is not tracked: streaming is not supported yet.",
-                _resolution.Key);
-            return base.GetStreamingResponseAsync(messages, options, cancellationToken);
+            var model = string.IsNullOrEmpty(options?.ModelId) ? _model : options!.ModelId!;
+            var run = CodeRun.TryStart(_resolution, ChatClientRunner.GenAiSystem, _provider, model);
+            if (run == null)
+            {
+                await foreach (var update in base.GetStreamingResponseAsync(messages, options, cancellationToken).ConfigureAwait(false))
+                {
+                    yield return update;
+                }
+
+                yield break;
+            }
+
+            var list = messages as IList<ChatMessage> ?? messages.ToList();
+            var chat = run.StartChat(SpanPrompt(list, options), model);
+            var updates = new List<ChatResponseUpdate>();
+            var failed = false;
+
+            // An iterator body runs on its caller's execution context each time it resumes, so a run
+            // set here would be gone after the first yield. The run is set around each call into the
+            // app's stream instead: a tool loop in the app's client (which runs its tools inside a
+            // later MoveNextAsync) then sees it, and the caller's value is restored before each yield.
+            var enumerator = WithRun(run, () => base.GetStreamingResponseAsync(list, options, cancellationToken).GetAsyncEnumerator(cancellationToken));
+            try
+            {
+                while (true)
+                {
+                    bool more;
+                    var previous = _current.Value;
+                    _current.Value = run;
+                    try
+                    {
+                        more = await enumerator.MoveNextAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception e)
+                    {
+                        failed = true;
+                        run.FailChat(chat, e);
+                        run.Fail(e);
+                        throw;
+                    }
+                    finally
+                    {
+                        _current.Value = previous;
+                    }
+
+                    if (!more)
+                    {
+                        break;
+                    }
+
+                    updates.Add(enumerator.Current);
+                    yield return enumerator.Current;
+                }
+            }
+            finally
+            {
+                var previous = _current.Value;
+                _current.Value = run;
+                try
+                {
+                    await enumerator.DisposeAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    _current.Value = previous;
+                }
+
+                // A stream the app stops reading early still ran: it ends as a success with the
+                // usage reported so far.
+                if (!failed)
+                {
+                    End(run, chat, updates.ToChatResponse(), model);
+                }
+            }
+        }
+
+        private static T WithRun<T>(CodeRun run, Func<T> action)
+        {
+            var previous = _current.Value;
+            _current.Value = run;
+            try
+            {
+                return action();
+            }
+            finally
+            {
+                _current.Value = previous;
+            }
         }
 
         /// <summary>Does not dispose the app's chat client, which the app owns.</summary>

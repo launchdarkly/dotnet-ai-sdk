@@ -95,9 +95,8 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
         public IReadOnlyList<ChatMessage>? Messages { get; }
 
         /// <summary>
-        /// The chat client to call. On a tracked row it wraps the app's client: each
-        /// <c>GetResponseAsync</c> call is one run, tracked under the served variation, and a streaming
-        /// call passes through untracked. On the fallback row it is the app's own client.
+        /// The chat client to call. On a tracked row it wraps the app's client: each call, streaming or
+        /// not, is one run, tracked under the served variation. On the fallback row it is the app's own client.
         /// </summary>
         public IChatClient ChatClient { get; }
 
@@ -125,11 +124,11 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
         /// The flag is evaluated once per call. The call never throws for a LaunchDarkly condition:
         /// each one is logged once per process per config key. Call the returned
         /// <see cref="ResolvedChatOptions.ChatClient"/> with the returned options and messages; each
-        /// <c>GetResponseAsync</c> call is one run with its own run ID and one <c>chat</c> span. A tool loop
+        /// call, streaming or not, is one run with its own run ID and one <c>chat</c> span. A tool loop
         /// inside the app's client (for example <c>UseFunctionInvocation()</c>) runs within that one call
         /// and that one span, and the wrapped tools report their calls: a tool whose name is a tool key of
         /// the served variation tracks a tool-call event, and every wrapped tool writes its span. A
-        /// streaming call passes through untracked.
+        /// streaming call's tokens come from its streamed usage; time to first token is not recorded yet.
         /// </remarks>
         /// <param name="args">The config key, context, linked variation and the app's own objects.</param>
         /// <param name="cancellationToken">Cancels the wait for the client.</param>
