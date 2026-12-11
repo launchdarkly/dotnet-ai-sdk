@@ -91,6 +91,35 @@ var response = await ChatClientMessages.InvokeAsync(
     new ChatClientMessagesOptions { ChatClient = chatClient });
 ```
 
+### Code-defined prompts
+
+To get runtime control over a prompt you keep in code, pass your own `ChatOptions`, messages and `IChatClient` through `ChatClientResolver.ResolveChatOptionsAsync` (one call); without that call, prompts synced with `ldcli` get offline evaluations and visibility only. Your code's prompt is the default, and LaunchDarkly decides per request:
+
+- **The linked variation** (`LinkedVariation`, the key `ldcli sync prompts link` prints) is served: your own content runs, tracked under that variation. When LaunchDarkly's copy differs, the root span carries `launchdarkly.code.drift = true` and the SDK logs it once per variation version.
+- **Another variation** is served (a duplicate, a guarded rollout's candidate, an experiment arm): a copy of your options gets its instructions, model id, parameters and tool selection. Your objects are never changed.
+- **The config is off, missing, unreachable or invalid**, or the variation is on another `Provider` than yours: your own objects come back, nothing is tracked, and the condition is logged once. There is no kill switch: check `LdAi.InspectConfigAsync` to stop the agent from LaunchDarkly.
+
+Call the returned `ChatClient`: each call is one run, tracked like `InvokeAsync` (duration, success or error, tokens, one run ID, spans), and the wrapped tools report each call when the client runs a tool loop.
+
+<!-- snippet: resolve-chat-options -->
+```csharp
+// The app's own prompt, options and client, linked to an AI Config with ldcli.
+var options = new ChatOptions { ModelId = "gpt-4o-mini", Instructions = "You answer questions about feature flags." };
+var messages = new List<ChatMessage> { new ChatMessage(ChatRole.User, question) };
+
+// One call: LaunchDarkly decides per request what runs, and the returned client tracks it.
+var resolved = await ChatClientResolver.ResolveChatOptionsAsync(new ResolveChatOptionsArgs
+{
+    Key = "my-ai-config",
+    Context = Context.New("user-123"),
+    LinkedVariation = "code",
+    ChatClient = chatClient,
+    Options = options,
+    Messages = messages,
+});
+var response = await resolved.ChatClient.GetResponseAsync(resolved.Messages!, resolved.Options);
+```
+
 The [examples](https://github.com/launchdarkly/dotnet-ai-sdk/tree/main/examples) run this handler against a scripted `IChatClient`, with no network access.
 
 ## Environment variables

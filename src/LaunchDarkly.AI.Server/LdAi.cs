@@ -141,6 +141,31 @@ namespace LaunchDarkly.AI.Server
         }
 
         /// <summary>
+        /// Resolves a prompt kept in code against its AI Config, for an app that calls its provider
+        /// itself. The code's prompt is the default and LaunchDarkly decides per request: when the
+        /// linked variation is served the code's own values come back, when another variation is
+        /// served its prompt, model and parameters come back, and when the config is off, missing,
+        /// unreachable or invalid the code's values come back untracked. Bracket the provider call with
+        /// <see cref="ResolvedPrompt.TrackAsync{T}(Func{CancellationToken, Task{T}}, Func{T, TrackedOutput}?, string?, CancellationToken)"/>.
+        /// </summary>
+        /// <remarks>
+        /// The flag is evaluated once, so targeting, rollouts and experiments work as for
+        /// <see cref="Server.Config.InvokeAsync"/>. The call never throws for a LaunchDarkly condition: each
+        /// one is logged once per process per config key.
+        /// </remarks>
+        /// <param name="args">The config key, context, linked variation and the code's prompt.</param>
+        /// <param name="cancellationToken">Cancels the wait for the client.</param>
+        /// <returns>What to send to the provider, and the run tracker.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="args"/> is <see langword="null"/>.</exception>
+        /// <exception cref="ArgumentException">The key, the linked variation or the prompt is missing.</exception>
+        /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+        public static Task<ResolvedPrompt> ResolvePromptAsync(ResolvePromptArgs args, CancellationToken cancellationToken = default)
+        {
+            UsageReporter.Report(UsageReporter.ResolvePrompt);
+            return PromptResolver.ResolveAsync(args, cancellationToken);
+        }
+
+        /// <summary>
         /// Wraps a handler function as a <see cref="ProviderHandler"/>.
         /// </summary>
         /// <param name="providesFor">The provider and mode the handler serves.</param>

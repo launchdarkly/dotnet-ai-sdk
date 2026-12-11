@@ -5,6 +5,9 @@ const LaunchDarkly.AI.Server.MessageRoles.Assistant = "assistant" -> string!
 const LaunchDarkly.AI.Server.MessageRoles.System = "system" -> string!
 const LaunchDarkly.AI.Server.MessageRoles.User = "user" -> string!
 const LaunchDarkly.AI.Server.ProvidesFor.Wildcard = "*" -> string!
+const LaunchDarkly.AI.Server.ResolvedSource.Fallback = "fallback" -> string!
+const LaunchDarkly.AI.Server.ResolvedSource.Linked = "linked" -> string!
+const LaunchDarkly.AI.Server.ResolvedSource.Variation = "variation" -> string!
 LaunchDarkly.AI.Server.AiConfig
 LaunchDarkly.AI.Server.AiConfig.<Clone>$() -> LaunchDarkly.AI.Server.AiConfig!
 LaunchDarkly.AI.Server.AiConfig.AiConfig(LaunchDarkly.AI.Server.ModelConfig! model, LaunchDarkly.AI.Server.ProviderConfig! provider) -> void
@@ -154,6 +157,13 @@ LaunchDarkly.AI.Server.NativeTool
 LaunchDarkly.AI.Server.NativeTool.NativeTool(string! toolName) -> void
 LaunchDarkly.AI.Server.NativeTool.ToolName.get -> string!
 LaunchDarkly.AI.Server.NoHandlerException
+LaunchDarkly.AI.Server.Prompt
+LaunchDarkly.AI.Server.Prompt.<Clone>$() -> LaunchDarkly.AI.Server.Prompt!
+LaunchDarkly.AI.Server.Prompt.Equals(LaunchDarkly.AI.Server.Prompt? other) -> bool
+LaunchDarkly.AI.Server.Prompt.Messages.get -> System.Collections.Generic.IReadOnlyList<LaunchDarkly.AI.Server.ConfigMessage!>?
+LaunchDarkly.AI.Server.Prompt.Prompt(string! text) -> void
+LaunchDarkly.AI.Server.Prompt.Prompt(System.Collections.Generic.IReadOnlyList<LaunchDarkly.AI.Server.ConfigMessage!>! messages) -> void
+LaunchDarkly.AI.Server.Prompt.Text.get -> string?
 LaunchDarkly.AI.Server.ProviderConfig
 LaunchDarkly.AI.Server.ProviderConfig.<Clone>$() -> LaunchDarkly.AI.Server.ProviderConfig!
 LaunchDarkly.AI.Server.ProviderConfig.Equals(LaunchDarkly.AI.Server.ProviderConfig? other) -> bool
@@ -191,6 +201,35 @@ LaunchDarkly.AI.Server.Registry.Register(System.Collections.Generic.IEnumerable<
 LaunchDarkly.AI.Server.Registry.Registry() -> void
 LaunchDarkly.AI.Server.Registry.Registry(System.Collections.Generic.IEnumerable<LaunchDarkly.AI.Server.ProviderHandler!>? handlers, System.Collections.Generic.IReadOnlyDictionary<string!, LaunchDarkly.AI.Server.ToolHandler!>? tools) -> void
 LaunchDarkly.AI.Server.Registry.Tools.get -> System.Collections.Generic.IReadOnlyDictionary<string!, LaunchDarkly.AI.Server.ToolHandler!>!
+LaunchDarkly.AI.Server.ResolvedPrompt
+LaunchDarkly.AI.Server.ResolvedPrompt.Model.get -> string?
+LaunchDarkly.AI.Server.ResolvedPrompt.Parameters.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Json.JsonElement>!
+LaunchDarkly.AI.Server.ResolvedPrompt.Prompt.get -> LaunchDarkly.AI.Server.Prompt!
+LaunchDarkly.AI.Server.ResolvedPrompt.Provider.get -> string?
+LaunchDarkly.AI.Server.ResolvedPrompt.Source.get -> string!
+LaunchDarkly.AI.Server.ResolvedPrompt.TrackAsync<T>(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<T>!>! call, System.Func<T, LaunchDarkly.AI.Server.TrackedOutput!>? describe = null, string? input = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T>!
+LaunchDarkly.AI.Server.ResolvedPrompt.VariationKey.get -> string?
+LaunchDarkly.AI.Server.ResolvedSource
+LaunchDarkly.AI.Server.ResolvePromptArgs
+LaunchDarkly.AI.Server.ResolvePromptArgs.CaptureContent.get -> bool?
+LaunchDarkly.AI.Server.ResolvePromptArgs.CaptureContent.init -> void
+LaunchDarkly.AI.Server.ResolvePromptArgs.Context.get -> LaunchDarkly.Sdk.Context
+LaunchDarkly.AI.Server.ResolvePromptArgs.Context.init -> void
+LaunchDarkly.AI.Server.ResolvePromptArgs.Key.get -> string!
+LaunchDarkly.AI.Server.ResolvePromptArgs.Key.init -> void
+LaunchDarkly.AI.Server.ResolvePromptArgs.LinkedVariation.get -> string!
+LaunchDarkly.AI.Server.ResolvePromptArgs.LinkedVariation.init -> void
+LaunchDarkly.AI.Server.ResolvePromptArgs.Model.get -> string?
+LaunchDarkly.AI.Server.ResolvePromptArgs.Model.init -> void
+LaunchDarkly.AI.Server.ResolvePromptArgs.Parameters.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Json.JsonElement>?
+LaunchDarkly.AI.Server.ResolvePromptArgs.Parameters.init -> void
+LaunchDarkly.AI.Server.ResolvePromptArgs.Prompt.get -> LaunchDarkly.AI.Server.Prompt?
+LaunchDarkly.AI.Server.ResolvePromptArgs.Prompt.init -> void
+LaunchDarkly.AI.Server.ResolvePromptArgs.Provider.get -> string?
+LaunchDarkly.AI.Server.ResolvePromptArgs.Provider.init -> void
+LaunchDarkly.AI.Server.ResolvePromptArgs.ResolvePromptArgs() -> void
+LaunchDarkly.AI.Server.ResolvePromptArgs.Variables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, object?>?
+LaunchDarkly.AI.Server.ResolvePromptArgs.Variables.init -> void
 LaunchDarkly.AI.Server.SdkOptions
 LaunchDarkly.AI.Server.SdkOptions.<Clone>$() -> LaunchDarkly.AI.Server.SdkOptions!
 LaunchDarkly.AI.Server.SdkOptions.CaptureContent.get -> bool
@@ -248,6 +287,14 @@ LaunchDarkly.AI.Server.TrackData.VariationKey.get -> string!
 LaunchDarkly.AI.Server.TrackData.VariationKey.init -> void
 LaunchDarkly.AI.Server.TrackData.Version.get -> int
 LaunchDarkly.AI.Server.TrackData.Version.init -> void
+LaunchDarkly.AI.Server.TrackedOutput
+LaunchDarkly.AI.Server.TrackedOutput.<Clone>$() -> LaunchDarkly.AI.Server.TrackedOutput!
+LaunchDarkly.AI.Server.TrackedOutput.Equals(LaunchDarkly.AI.Server.TrackedOutput? other) -> bool
+LaunchDarkly.AI.Server.TrackedOutput.Text.get -> string?
+LaunchDarkly.AI.Server.TrackedOutput.Text.init -> void
+LaunchDarkly.AI.Server.TrackedOutput.TrackedOutput() -> void
+LaunchDarkly.AI.Server.TrackedOutput.Usage.get -> LaunchDarkly.AI.Server.TokenUsage?
+LaunchDarkly.AI.Server.TrackedOutput.Usage.init -> void
 LaunchDarkly.AI.Server.VariationMeta
 LaunchDarkly.AI.Server.VariationMeta.<Clone>$() -> LaunchDarkly.AI.Server.VariationMeta!
 LaunchDarkly.AI.Server.VariationMeta.Enabled.get -> bool
@@ -288,6 +335,9 @@ override LaunchDarkly.AI.Server.InspectResult.ToString() -> string!
 override LaunchDarkly.AI.Server.ModelConfig.Equals(object? obj) -> bool
 override LaunchDarkly.AI.Server.ModelConfig.GetHashCode() -> int
 override LaunchDarkly.AI.Server.ModelConfig.ToString() -> string!
+override LaunchDarkly.AI.Server.Prompt.Equals(object? obj) -> bool
+override LaunchDarkly.AI.Server.Prompt.GetHashCode() -> int
+override LaunchDarkly.AI.Server.Prompt.ToString() -> string!
 override LaunchDarkly.AI.Server.ProviderConfig.Equals(object? obj) -> bool
 override LaunchDarkly.AI.Server.ProviderConfig.GetHashCode() -> int
 override LaunchDarkly.AI.Server.ProviderConfig.ToString() -> string!
@@ -309,6 +359,9 @@ override LaunchDarkly.AI.Server.ToolDefinition.ToString() -> string!
 override LaunchDarkly.AI.Server.TrackData.Equals(object? obj) -> bool
 override LaunchDarkly.AI.Server.TrackData.GetHashCode() -> int
 override LaunchDarkly.AI.Server.TrackData.ToString() -> string!
+override LaunchDarkly.AI.Server.TrackedOutput.Equals(object? obj) -> bool
+override LaunchDarkly.AI.Server.TrackedOutput.GetHashCode() -> int
+override LaunchDarkly.AI.Server.TrackedOutput.ToString() -> string!
 override LaunchDarkly.AI.Server.VariationMeta.Equals(object? obj) -> bool
 override LaunchDarkly.AI.Server.VariationMeta.GetHashCode() -> int
 override LaunchDarkly.AI.Server.VariationMeta.ToString() -> string!
@@ -342,9 +395,12 @@ static LaunchDarkly.AI.Server.LdAi.InspectConfigAsync(string! key, LaunchDarkly.
 static LaunchDarkly.AI.Server.LdAi.ParseTemplate(string! template, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? variables) -> string!
 static LaunchDarkly.AI.Server.LdAi.RegisterAiSdkPackage(string! name, string! version) -> void
 static LaunchDarkly.AI.Server.LdAi.ReportUsage(string! helper, string? packageName = null, string? packageVersion = null) -> void
+static LaunchDarkly.AI.Server.LdAi.ResolvePromptAsync(LaunchDarkly.AI.Server.ResolvePromptArgs! args, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LaunchDarkly.AI.Server.ResolvedPrompt!>!
 static LaunchDarkly.AI.Server.LdAi.ShutdownAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 static LaunchDarkly.AI.Server.ModelConfig.operator !=(LaunchDarkly.AI.Server.ModelConfig? left, LaunchDarkly.AI.Server.ModelConfig? right) -> bool
 static LaunchDarkly.AI.Server.ModelConfig.operator ==(LaunchDarkly.AI.Server.ModelConfig? left, LaunchDarkly.AI.Server.ModelConfig? right) -> bool
+static LaunchDarkly.AI.Server.Prompt.operator !=(LaunchDarkly.AI.Server.Prompt? left, LaunchDarkly.AI.Server.Prompt? right) -> bool
+static LaunchDarkly.AI.Server.Prompt.operator ==(LaunchDarkly.AI.Server.Prompt? left, LaunchDarkly.AI.Server.Prompt? right) -> bool
 static LaunchDarkly.AI.Server.ProviderConfig.operator !=(LaunchDarkly.AI.Server.ProviderConfig? left, LaunchDarkly.AI.Server.ProviderConfig? right) -> bool
 static LaunchDarkly.AI.Server.ProviderConfig.operator ==(LaunchDarkly.AI.Server.ProviderConfig? left, LaunchDarkly.AI.Server.ProviderConfig? right) -> bool
 static LaunchDarkly.AI.Server.ProviderResponse.operator !=(LaunchDarkly.AI.Server.ProviderResponse? left, LaunchDarkly.AI.Server.ProviderResponse? right) -> bool
@@ -360,5 +416,7 @@ static LaunchDarkly.AI.Server.ToolDefinition.operator !=(LaunchDarkly.AI.Server.
 static LaunchDarkly.AI.Server.ToolDefinition.operator ==(LaunchDarkly.AI.Server.ToolDefinition? left, LaunchDarkly.AI.Server.ToolDefinition? right) -> bool
 static LaunchDarkly.AI.Server.TrackData.operator !=(LaunchDarkly.AI.Server.TrackData? left, LaunchDarkly.AI.Server.TrackData? right) -> bool
 static LaunchDarkly.AI.Server.TrackData.operator ==(LaunchDarkly.AI.Server.TrackData? left, LaunchDarkly.AI.Server.TrackData? right) -> bool
+static LaunchDarkly.AI.Server.TrackedOutput.operator !=(LaunchDarkly.AI.Server.TrackedOutput? left, LaunchDarkly.AI.Server.TrackedOutput? right) -> bool
+static LaunchDarkly.AI.Server.TrackedOutput.operator ==(LaunchDarkly.AI.Server.TrackedOutput? left, LaunchDarkly.AI.Server.TrackedOutput? right) -> bool
 static LaunchDarkly.AI.Server.VariationMeta.operator !=(LaunchDarkly.AI.Server.VariationMeta? left, LaunchDarkly.AI.Server.VariationMeta? right) -> bool
 static LaunchDarkly.AI.Server.VariationMeta.operator ==(LaunchDarkly.AI.Server.VariationMeta? left, LaunchDarkly.AI.Server.VariationMeta? right) -> bool

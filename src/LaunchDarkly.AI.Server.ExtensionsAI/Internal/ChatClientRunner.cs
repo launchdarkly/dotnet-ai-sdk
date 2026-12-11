@@ -143,9 +143,11 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
             return text.ToString();
         }
 
-        // The chat client's input count includes cached tokens, so the cached part is split out of it
-        // rather than added on top.
-        private static TokenUsage TurnUsage(UsageDetails? usage)
+        /// <summary>
+        /// One response's token counts. The chat client's input count includes cached tokens, so the
+        /// cached part is split out of it rather than added on top.
+        /// </summary>
+        internal static TokenUsage TurnUsage(UsageDetails? usage)
         {
             if (usage == null)
             {

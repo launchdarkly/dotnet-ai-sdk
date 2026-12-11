@@ -145,6 +145,27 @@ else
 }
 ```
 
+Keep a prompt in code and call your provider yourself, with LaunchDarkly deciding per request what runs. `ResolvePromptAsync` returns your own prompt, model and parameters when the linked variation (`LinkedVariation`) is served, another variation's when one is served, and your own values, untracked, when the config is off, missing, unreachable or invalid. `TrackAsync` brackets the provider call as one tracked run. For an `IChatClient`, `ChatClientResolver.ResolveChatOptionsAsync` in `LaunchDarkly.AI.Server.ExtensionsAI` does the same with your `ChatOptions`.
+
+<!-- snippet: resolve-prompt -->
+```csharp
+// The app's own prompt and model, linked to an AI Config with ldcli. The app calls its provider itself.
+var resolved = await LdAi.ResolvePromptAsync(new ResolvePromptArgs
+{
+    Key = "my-ai-config",
+    Context = Context.New("user-123"),
+    LinkedVariation = "code",
+    Prompt = new Prompt("You answer questions about feature flags."),
+    Model = "gpt-4o-mini",
+});
+
+// TrackAsync brackets the provider call: one tracked run on the served variation.
+var answer = await resolved.TrackAsync(
+    _ => callProvider(resolved.Prompt.Text!, resolved.Model!, question),
+    result => new TrackedOutput { Text = result.Text, Usage = new TokenUsage { Input = result.Input, Output = result.Output } },
+    input: question);
+```
+
 The [examples](https://github.com/launchdarkly/dotnet-ai-sdk/tree/main/examples) run these end to end.
 
 ## Environment variables

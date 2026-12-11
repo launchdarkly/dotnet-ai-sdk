@@ -24,10 +24,11 @@ This beta (0.1.0) supports messages-mode AI Configs through an `IChatClient`, wi
 - **Handlers:** one handler, several handlers, or a `Registry` your application owns. A handler names a provider, or serves any provider (optionally scoped to a list of providers).
 - **Tools:** application functions (`FunctionTool`) that the handler runs in a tool loop, and provider built-in tools (`NativeTool`) that the SDK never calls.
 - **`ChatClientHandler` and `ChatClientMessages`** in `LaunchDarkly.AI.Server.ExtensionsAI`: model parameters, structured output (`outputFormat`), and the tool loop on `FunctionInvokingChatClient`.
+- **Code-defined prompts:** `LdAi.ResolvePromptAsync` and, for an `IChatClient`, `ChatClientResolver.ResolveChatOptionsAsync` keep a prompt in code as the default and let LaunchDarkly decide per request: the linked variation runs the code's own content, another variation's prompt, model and parameters are applied to a copy, and an off, missing or unreachable config runs the code untracked.
 - **`LdAi.InspectConfigAsync`**, **`LdAi.ParseTemplate`** and **`LdAi.CreateHandler`** for custom handlers.
 - **Spans** through the `LaunchDarkly.AI.Server` `ActivitySource` (see [Telemetry](#telemetry)).
 
-Not yet in .NET: streaming, agent-mode handlers, agent graphs, judges (a variation with a judge configuration runs no judge and logs one warning per config key), conversation IDs and the OpenTelemetry setup package. Each arrives in a later 0.x release.
+Not yet in .NET: streaming, agent-mode handlers, agent graphs, judges (a variation with a judge configuration runs no judge and logs one warning per config key), shadow runs, conversation IDs and the OpenTelemetry setup package. Each arrives in a later 0.x release.
 
 <!-- experimental-features:start (generated; do not edit by hand) -->
 Experimental features: None.
