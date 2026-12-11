@@ -157,6 +157,80 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             Assert.Null(spans.Root.Attr("launchdarkly.code.drift"));
         }
 
+        // ---- Who owns the linked variation (_ldMeta.managedInCode) ----
+
+        [Fact]
+        public async Task LinkedVariationOwnedByLaunchDarkly_AppliesItsContentToACopy_TrackedUnderIt()
+        {
+            var fake = Serve(j =>
+            {
+                Candidate(j);
+                j["_ldMeta"]!["variationKey"] = "v1";
+                j["_ldMeta"]!["managedInCode"] = false;
+            });
+            var options = CodeOptions();
+            using var spans = new SpanRecorder();
+
+            var resolved = await ChatClientResolver.ResolveChatOptionsAsync(Args(options));
+            await resolved.ChatClient.GetResponseAsync("hi", resolved.Options);
+
+            Assert.Equal(ResolvedSource.Variation, resolved.Source);
+            Assert.Equal("v1", resolved.VariationKey);
+            Assert.Equal("Served for Ada.", resolved.Options!.Instructions);
+            Assert.Equal("served-model", resolved.Options.ModelId);
+            AssertUnchanged(options, null);
+            Assert.Equal("v1", Assert.Single(fake.Events("$ld:ai:generation:success")).DataString("variationKey"));
+            Assert.Null(spans.Root.Attr("launchdarkly.code.drift"));
+            Assert.Single(Logged(LogLevel.Info), m => m.Contains("owned by LaunchDarkly"));
+        }
+
+        [Fact]
+        public async Task LinkedVariationOwnedByLaunchDarkly_OnAnotherProvider_FallsBackUntrackedWithTheWarning()
+        {
+            var fake = Serve(j =>
+            {
+                Candidate(j);
+                j["_ldMeta"]!["variationKey"] = "v1";
+                j["_ldMeta"]!["managedInCode"] = false;
+            });
+            var options = CodeOptions();
+
+            var resolved = await ChatClientResolver.ResolveChatOptionsAsync(Args(options, provider: "Anthropic"));
+            await resolved.ChatClient.GetResponseAsync("hi", resolved.Options);
+
+            Assert.Equal(ResolvedSource.Fallback, resolved.Source);
+            Assert.Same(options, resolved.Options);
+            Assert.Same(_chat, resolved.ChatClient);
+            Assert.Empty(AiEvents(fake));
+            Assert.Single(Logged(LogLevel.Warn), m => m.Contains("cannot run"));
+        }
+
+        [Theory]
+        [InlineData("true")]
+        [InlineData("absent")]
+        [InlineData("\"false\"")]
+        [InlineData("0")]
+        [InlineData("null")]
+        public async Task LinkedVariation_IsCodeOwnedUnlessManagedInCodeIsFalse(string value)
+        {
+            Serve(j =>
+            {
+                Candidate(j);
+                j["_ldMeta"]!["variationKey"] = "v1";
+                if (value != "absent")
+                {
+                    j["_ldMeta"]!["managedInCode"] = JsonNode.Parse(value);
+                }
+            });
+            var options = CodeOptions();
+
+            var resolved = await ChatClientResolver.ResolveChatOptionsAsync(Args(options));
+
+            Assert.Equal(ResolvedSource.Linked, resolved.Source);
+            Assert.Equal(CodeText, resolved.Options!.Instructions);
+            Assert.Equal("code-model", resolved.Options.ModelId);
+        }
+
         // ---- Another variation ----
 
         [Fact]

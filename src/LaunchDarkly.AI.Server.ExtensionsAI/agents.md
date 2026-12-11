@@ -56,6 +56,7 @@ The result's `Output` is the visible text of the last model turn (reasoning and 
 
 **Code-defined prompts** (`ChatClientResolver.cs`). The behavior table is the core package's (`Internal/CodeDefined.cs`, see its agents.md). This form adds:
 
+- **Ownership** comes from the core: a linked variation with `_ldMeta.managedInCode` `false` runs as another variation (the rules below), with `Source` `variation`.
 - **The code's prompt** is `ChatOptions.Instructions` when set, otherwise the system messages in `Messages`. Another variation's instructions (its system messages joined with a newline; other messages dropped with one warning) go back where the code's were: `Instructions` on a copy of the options, or one system message replacing the code's in a copy of the list.
 - **Another variation** sets `ModelId` (with the Bedrock prefix rule), and the forwarded `model.parameters` are merged over the copy field by field with the handler's allowlist (`ChatOptionsBuilder.ApplyParameters`). When it has a `tools` field, the code's function tools are filtered to its keys, by name, with its descriptions; hosted tools stay, and a variation tool the code lacks is dropped with one warning. Without one the tools are unchanged. `outputFormat` is never applied.
 - **Cannot run:** `Provider`, when set, must match the variation's provider (ignoring case, Bedrock spellings equal), and the variation must have instructions or messages.

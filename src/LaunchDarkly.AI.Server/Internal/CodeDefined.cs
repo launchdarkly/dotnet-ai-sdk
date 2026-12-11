@@ -248,9 +248,30 @@ namespace LaunchDarkly.AI.Server.Internal
                 return CodeResolution.Fallback(key, context, capture, client);
             }
 
-            var source = string.Equals(meta.VariationKey, linkedVariation, StringComparison.Ordinal)
-                ? ResolvedSource.Linked
-                : ResolvedSource.Variation;
+            // The linked variation is the code's unless LaunchDarkly says it owns it: only an explicit
+            // managedInCode false (a detached or never-synced variation) hands it to LaunchDarkly, and
+            // it then runs as another variation. Read from this evaluation, never cached.
+            var source = ResolvedSource.Variation;
+            if (string.Equals(meta.VariationKey, linkedVariation, StringComparison.Ordinal))
+            {
+                if (meta.ManagedInCode == false)
+                {
+                    var version = meta.Version ?? 1;
+                    LogOnce(
+                        LogLevel.Info,
+                        "launchdarkly-owned",
+                        key + "\0" + meta.VariationKey + "\0" + version,
+                        "Variation \"{1}\" (version {2}) of AI Config \"{0}\" is owned by LaunchDarkly, not code; LaunchDarkly's content runs.",
+                        key,
+                        meta.VariationKey,
+                        version);
+                }
+                else
+                {
+                    source = ResolvedSource.Linked;
+                }
+            }
+
             return CodeResolution.Served(source, key, context, client, config, meta, detail.Value, capture);
         }
 

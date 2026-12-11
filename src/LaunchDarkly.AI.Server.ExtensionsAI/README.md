@@ -95,7 +95,8 @@ var response = await ChatClientMessages.InvokeAsync(
 
 To get runtime control over a prompt you keep in code, pass your own `ChatOptions`, messages and `IChatClient` through `ChatClientResolver.ResolveChatOptionsAsync` (one call); without that call, prompts synced with `ldcli` get offline evaluations and visibility only. Your code's prompt is the default, and LaunchDarkly decides per request:
 
-- **The linked variation** (`LinkedVariation`, the key `ldcli sync prompts link` prints) is served: your own content runs, tracked under that variation. When LaunchDarkly's copy differs, the root span carries `launchdarkly.code.drift = true` and the SDK logs it once per variation version.
+- **The linked variation** (`LinkedVariation`, the key `ldcli sync prompts link` prints) is served and code-owned: your own content runs, tracked under that variation. When LaunchDarkly's copy differs, the root span carries `launchdarkly.code.drift = true` and the SDK logs it once per variation version.
+- **The linked variation is owned by LaunchDarkly** (`_ldMeta.managedInCode` is `false`, for example after `ldcli sync prompts detach`): LaunchDarkly's content is applied to a copy, as for another variation, with `Source` `variation`, and edits in LaunchDarkly reach production with no deploy. A missing or non-boolean `managedInCode` means code-owned. Ownership is read on every evaluation.
 - **Another variation** is served (a duplicate, a guarded rollout's candidate, an experiment arm): a copy of your options gets its instructions, model id, parameters and tool selection. Your objects are never changed.
 - **The config is off, missing, unreachable or invalid**, or the variation is on another `Provider` than yours: your own objects come back, nothing is tracked, and the condition is logged once. There is no kill switch: check `LdAi.InspectConfigAsync` to stop the agent from LaunchDarkly.
 

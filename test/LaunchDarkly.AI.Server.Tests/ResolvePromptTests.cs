@@ -158,6 +158,130 @@ namespace LaunchDarkly.AI.Server.Tests
             Assert.Equal(ResolvedSource.Variation, resolved.Source);
         }
 
+        // ---- Who owns the linked variation (_ldMeta.managedInCode) ----
+
+        private static void Owned(JsonObject j, JsonNode? managedInCode)
+        {
+            j["_ldMeta"]!["managedInCode"] = managedInCode;
+            j["instructions"] = "LaunchDarkly's prompt for {{name}}.";
+            j["model"] = new JsonObject { ["name"] = "served-model" };
+        }
+
+        public static TheoryData<string> CodeOwnedValues() => new TheoryData<string>
+        {
+            "true", "absent", "\"false\"", "0", "null",
+        };
+
+        [Theory]
+        [MemberData(nameof(CodeOwnedValues))]
+        public async Task LinkedVariation_IsCodeOwnedUnlessManagedInCodeIsFalse(string value)
+        {
+            Serve(j =>
+            {
+                Owned(j, null);
+                var meta = (JsonObject)j["_ldMeta"]!;
+                meta.Remove("managedInCode");
+                if (value != "absent")
+                {
+                    meta["managedInCode"] = JsonNode.Parse(value);
+                }
+            });
+            var args = Args();
+
+            var resolved = await LdAi.ResolvePromptAsync(args);
+
+            Assert.Equal(ResolvedSource.Linked, resolved.Source);
+            Assert.Same(args.Prompt, resolved.Prompt);
+            Assert.Equal("code-model", resolved.Model);
+        }
+
+        [Fact]
+        public async Task ManagedInCode_IsParsedOnlyWhenItIsABoolean()
+        {
+            Serve(j => j["_ldMeta"]!["managedInCode"] = false);
+            Assert.False((await LdAi.InspectConfigAsync(Fixtures.ConfigKey, Fixtures.UserContext)).Meta!.ManagedInCode);
+            Serve(j => j["_ldMeta"]!["managedInCode"] = "false");
+            Assert.Null((await LdAi.InspectConfigAsync(Fixtures.ConfigKey, Fixtures.UserContext)).Meta!.ManagedInCode);
+            Serve();
+            Assert.Null((await LdAi.InspectConfigAsync(Fixtures.ConfigKey, Fixtures.UserContext)).Meta!.ManagedInCode);
+        }
+
+        [Fact]
+        public async Task LinkedVariationOwnedByLaunchDarkly_ReturnsItsMappedContent_TrackedUnderIt()
+        {
+            var fake = Serve(j => Owned(j, false));
+            var args = Args(variables: new Dictionary<string, object?> { ["name"] = "Ada" });
+            using var spans = new SpanRecorder();
+
+            var resolved = await LdAi.ResolvePromptAsync(args);
+            await resolved.TrackAsync(_ => Call());
+            await LdAi.ResolvePromptAsync(args);
+
+            Assert.Equal(ResolvedSource.Variation, resolved.Source);
+            Assert.Equal("v1", resolved.VariationKey);
+            Assert.Equal("LaunchDarkly's prompt for Ada.", resolved.Prompt.Text);
+            Assert.Equal("served-model", resolved.Model);
+            Assert.Equal(CodeText, args.Prompt!.Text);
+            var success = Assert.Single(fake.Events("$ld:ai:generation:success"));
+            Assert.Equal("v1", success.DataString("variationKey"));
+            Assert.Equal(2, success.DataJson.GetProperty("version").GetInt32());
+            Assert.Null(spans.Root.Attr("launchdarkly.code.drift"));
+            Assert.Single(Logged(LogLevel.Info), m => m.Contains("owned by LaunchDarkly"));
+            Assert.DoesNotContain(Logged(LogLevel.Info), m => m.Contains("differs"));
+        }
+
+        [Fact]
+        public async Task LinkedVariationOwnedByLaunchDarkly_ThatCannotRun_FallsBackUntrackedWithTheWarning()
+        {
+            var fake = Serve(j =>
+            {
+                j["_ldMeta"]!["managedInCode"] = false;
+                j.Remove("instructions");
+                j["classifiers"] = new JsonArray { new JsonObject { ["name"] = "c" } };
+            });
+            var args = Args();
+
+            var resolved = await LdAi.ResolvePromptAsync(args);
+            await resolved.TrackAsync(_ => Call());
+
+            Assert.Equal(ResolvedSource.Fallback, resolved.Source);
+            Assert.Same(args.Prompt, resolved.Prompt);
+            Assert.Empty(AiEvents(fake));
+            Assert.Single(Logged(LogLevel.Warn), m => m.Contains("cannot run"));
+        }
+
+        [Fact]
+        public async Task OwnershipIsReadOnEveryEvaluation()
+        {
+            var fake = Serve(j => Owned(j, true));
+            var args = Args(variables: new Dictionary<string, object?> { ["name"] = "Ada" });
+
+            var first = await LdAi.ResolvePromptAsync(args);
+            fake.Variations[Fixtures.ConfigKey] = Fixtures.EnabledConfig(edit: j => Owned(j, false));
+            var second = await LdAi.ResolvePromptAsync(args);
+
+            Assert.Equal(ResolvedSource.Linked, first.Source);
+            Assert.Same(args.Prompt, first.Prompt);
+            Assert.Equal(ResolvedSource.Variation, second.Source);
+            Assert.Equal("LaunchDarkly's prompt for Ada.", second.Prompt.Text);
+            Assert.Single(Logged(LogLevel.Info), m => m.Contains("owned by LaunchDarkly"));
+        }
+
+        [Fact]
+        public async Task ANonLinkedVariationMarkedCodeOwned_IsStillAnotherVariation()
+        {
+            Serve(j =>
+            {
+                Owned(j, true);
+                j["_ldMeta"]!["variationKey"] = "other-file";
+            });
+
+            var resolved = await LdAi.ResolvePromptAsync(Args());
+
+            Assert.Equal(ResolvedSource.Variation, resolved.Source);
+            Assert.Equal("served-model", resolved.Model);
+        }
+
         // ---- Another variation ----
 
         [Fact]

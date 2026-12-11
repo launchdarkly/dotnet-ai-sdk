@@ -306,6 +306,8 @@ LaunchDarkly.AI.Server.VariationMeta.ModelKey.get -> string?
 LaunchDarkly.AI.Server.VariationMeta.ModelKey.init -> void
 LaunchDarkly.AI.Server.VariationMeta.ModelVersion.get -> long?
 LaunchDarkly.AI.Server.VariationMeta.ModelVersion.init -> void
+LaunchDarkly.AI.Server.VariationMeta.ManagedInCode.get -> bool?
+LaunchDarkly.AI.Server.VariationMeta.ManagedInCode.init -> void
 LaunchDarkly.AI.Server.VariationMeta.VariationKey.get -> string?
 LaunchDarkly.AI.Server.VariationMeta.VariationKey.init -> void
 LaunchDarkly.AI.Server.VariationMeta.VariationMeta() -> void

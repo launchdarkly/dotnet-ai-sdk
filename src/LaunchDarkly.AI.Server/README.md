@@ -145,7 +145,7 @@ else
 }
 ```
 
-Keep a prompt in code and call your provider yourself, with LaunchDarkly deciding per request what runs. `ResolvePromptAsync` returns your own prompt, model and parameters when the linked variation (`LinkedVariation`) is served, another variation's when one is served, and your own values, untracked, when the config is off, missing, unreachable or invalid. `TrackAsync` brackets the provider call as one tracked run. For an `IChatClient`, `ChatClientResolver.ResolveChatOptionsAsync` in `LaunchDarkly.AI.Server.ExtensionsAI` does the same with your `ChatOptions`.
+Keep a prompt in code and call your provider yourself, with LaunchDarkly deciding per request what runs. `ResolvePromptAsync` returns your own prompt, model and parameters when the linked variation (`LinkedVariation`) is served and code-owned, another variation's when one is served (including the linked variation once LaunchDarkly owns it: `_ldMeta.managedInCode` is `false`, for example after `ldcli sync prompts detach`), and your own values, untracked, when the config is off, missing, unreachable or invalid. `TrackAsync` brackets the provider call as one tracked run. For an `IChatClient`, `ChatClientResolver.ResolveChatOptionsAsync` in `LaunchDarkly.AI.Server.ExtensionsAI` does the same with your `ChatOptions`.
 
 <!-- snippet: resolve-prompt -->
 ```csharp
