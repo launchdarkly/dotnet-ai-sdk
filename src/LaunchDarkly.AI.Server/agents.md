@@ -23,6 +23,7 @@ The architectural contract of the core package, for contributors and coding agen
 | `SdkInfo.cs` | The SDK's name, version and language as reported in telemetry. |
 | `Internal/BedrockModelId.cs` | The Bedrock cross-region inference-profile prefix rule for model IDs. |
 | `Internal/ConfigParser.cs` | Validates a variation and reads it into `AiConfig` and `VariationMeta`. |
+| `Internal/EnvironmentIdHook.cs` | The client hook that reads the environment ID during the SDK's own config evaluation. |
 | `Internal/InternalEvents.cs` | The SDK's own telemetry events, sent on an anonymous internal context. |
 | `Internal/InvokeTracking.cs` | The duration, success or error and token events of an invocation. |
 | `Internal/IsExternalInit.cs` | Lets netstandard2.0 compile init-only setters and records. |
@@ -78,9 +79,9 @@ LdAiException        AiConfigNotFoundException  AiConfigDisabledException
 
 1. `LdAi.Config` copies the local handlers and tools. The registry is read again on each invocation.
 2. Get the LaunchDarkly client, initializing from `LD_SDK_KEY` when there is none.
-3. Evaluate the flag as JSON (`JsonVariation` with a `null` default) and parse it: no value throws `AiConfigNotFoundException`, a variation not enabled throws `AiConfigDisabledException`, an invalid one throws `LdAiException`. A judge configuration logs the once-per-key warning.
+3. Evaluate the flag as JSON (`JsonVariation` with a `null` default), reading the environment ID the client hands its hooks for that evaluation (`Internal/EnvironmentIdHook.cs`, added to every client the SDK builds), and parse it: no value throws `AiConfigNotFoundException`, a variation not enabled throws `AiConfigDisabledException`, an invalid one throws `LdAiException`. A judge configuration logs the once-per-key warning.
 4. Select the handler from the local handlers, then the registry's, by `provider.name` and the normalized mode.
-5. Create the `TrackData` with a new run ID.
+5. Create the `TrackData` with a new run ID and the environment ID, when known. The environment ID is internal: the span helpers write it as `launchdarkly.environment.id` and `feature_flag.set.id`, and it is not sent with the events.
 6. Scope the tools to the ones the variation attaches (local tools win over the registry's), and wrap each to track its call. A `NativeTool` becomes a tracking stub.
 7. Build the handler's variables: the caller's, plus `ldContext` and the tracking entries the span helpers read.
 8. Run the handler. Its exception is tracked as an error and rethrown. Otherwise track the duration, success and normalized usage, and return the response, parsed as JSON when the variation sets `outputFormat`.
@@ -104,7 +105,7 @@ Explicit initialization is optional. The three paths:
 
 - **Lazy (default):** the first `InvokeAsync` or `InspectConfigAsync` initializes from `LD_SDK_KEY`. The first call pays the connection time (up to the 10-second start wait).
 - **Options:** call `InitClientAsync(new InitOptions { ... })` at startup to pass the SDK key in code, set base URIs (non-production or Relay Proxy), change the start wait time, or warm the connection before the first request.
-- **Bring your own client:** call `InitClientAsync(ILdClient)` when the application already builds its `LdClient` (custom data source or store, logging, or a test data source). The application owns that client's configuration and readiness.
+- **Bring your own client:** call `InitClientAsync(ILdClient)` when the application already builds its `LdClient` (custom data source or store, logging, or a test data source). The application owns that client's configuration and readiness. Such a client has no environment-ID hook, so its runs' spans carry no environment ID.
 
 ## Dependencies
 

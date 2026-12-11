@@ -129,6 +129,8 @@ var ldClient = new LdClient(Configuration.Builder(sdkKey).StartWaitTime(TimeSpan
 var aiClient = await LdAi.InitClientAsync(ldClient);
 ```
 
+A client you build yourself gives the SDK no environment ID, so its runs' spans carry no `launchdarkly.environment.id` or `feature_flag.set.id`. A client the SDK builds reads the ID from the LaunchDarkly service.
+
 Read a variation without calling a model:
 
 <!-- snippet: inspect-config -->

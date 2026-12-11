@@ -77,7 +77,7 @@ A `ToolHandler` is either a `FunctionTool`, which the SDK calls with the model's
 
 - **Lazy auto-init:** the first `InvokeAsync` or `InspectConfigAsync` initializes the process-wide client from `LD_SDK_KEY`. Concurrent first calls share one attempt; a failed attempt is not cached.
 - **Explicit init:** `InitClientAsync(InitOptions)` sets the SDK key, base URIs and start wait time. With an SDK key, the first successful initialization wins.
-- **Bring your own client (BYOC):** `InitClientAsync(ILdClient)` installs a LaunchDarkly client the application built; its readiness is not checked. When a client is already installed, that one is returned and the passed client is neither installed nor closed. Call `ShutdownAsync` first to switch clients. A passed client does replace an initialization attempt that is still in flight.
+- **Bring your own client (BYOC):** `InitClientAsync(ILdClient)` installs a LaunchDarkly client the application built; its readiness is not checked. It has no environment-ID hook, so its runs' spans carry no environment ID. When a client is already installed, that one is returned and the passed client is neither installed nor closed. Call `ShutdownAsync` first to switch clients. A passed client does replace an initialization attempt that is still in flight.
 - **Shutdown:** `ShutdownAsync` clears the singleton, restores the `Configure` defaults and re-arms once-per-client events and warnings, then flushes and disposes the LaunchDarkly client, including a BYOC one.
 
 The invariants and the invoke flow are in the core package's [agents.md](src/LaunchDarkly.AI.Server/agents.md#implementation-details).
@@ -184,7 +184,8 @@ Each is deliberate. None conflicts with a company rule.
     the model "not found", or return the call unhandled.
   - **No duplicate spans.** The loop runs with no current `Activity`, under an inner client that exposes
     no `ActivitySource`. Otherwise the client adds its own `execute_tool` span on the source of a current
-    `invoke_agent` span, which is the SDK's.
+    `invoke_agent` span, which is the SDK's. The loop saves the caller's current `Activity` and restores it
+    on every exit.
   - **Invocable tools.** Each offered tool is an `AIFunction` whose calls are routed through the client's
     `FunctionInvoker` to the handler's tool runner. The client treats a bare `AIFunctionDeclaration` as
     not invocable and stops the loop.
