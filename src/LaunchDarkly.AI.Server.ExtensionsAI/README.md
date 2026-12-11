@@ -145,7 +145,7 @@ What a request sends:
 
 - **Messages:** the variation's `messages`, with its system-role messages joined into one system message, or its `instructions` as the system message when it has no messages; then the `history` (text only; system-role turns are dropped); then the user input. `{{...}}` placeholders in the variation are rendered from the `variables` and the context (`{{ldContext.key}}`).
 - **Options:** the model ID is the variation's `model.name` (with the cross-region inference prefix from `model.region` when `provider.name` is `Bedrock`). From `model.parameters`, by snake_case key: `temperature`, `max_tokens`, `top_p`, `top_k`, `frequency_penalty`, `presence_penalty`, `seed`, and `stop_sequences` or `stop`. Other keys are dropped. An `outputFormat` is sent as a JSON-schema response format.
-- **Tools:** each tool the variation attaches that has a `FunctionTool` under the same key. The handler runs the model's tool calls in a loop on `FunctionInvokingChatClient`, one at a time, until the model answers without a tool call. A tool's exception ends the run and is rethrown; a call to a tool that was not offered fails with `LdAiException`. A `NativeTool` is not offered (this handler has no built-in tools) and is skipped with one warning per tool key.
+- **Tools:** each tool the variation attaches that has a `FunctionTool` under the same key. The model sees the tool under that key, as in the other LaunchDarkly AI SDKs; the tool's `name` field is not used. The handler runs the model's tool calls in a loop on `FunctionInvokingChatClient`, one at a time, until the model answers without a tool call. A tool's exception ends the run and is rethrown, and its `execute_tool` span gets `error.type` `tool_error` (not for a cancellation); a call to a tool that was not offered fails with `LdAiException`. A `NativeTool` is not offered (this handler has no built-in tools) and is skipped with one warning per tool key.
 
 The response is the text of the last model turn, with the usage summed over every turn.
 
@@ -156,8 +156,9 @@ The response is the text of the last model turn, with the usage summed over ever
 | `LaunchDarkly.AI.Server` | this repository | The core SDK. |
 | `Microsoft.Extensions.AI.Abstractions` | 10.11.0 or later | `IChatClient` and the message, tool and usage types. |
 | `Microsoft.Extensions.AI` | 10.11.0 or later | The tool loop (`FunctionInvokingChatClient`). |
+| `System.Text.Json` | 10.0.16 or later, except on .NET 10.0 | Raises the 10.0.13 that `Microsoft.Extensions.AI` 10.11 brings in, which has known vulnerabilities. |
 
-On .NET 8.0 and .NET Standard 2.0, `Microsoft.Extensions.AI` 10.11.0 brings in `System.Text.Json` and `System.Diagnostics.DiagnosticSource` 10.0.13, among other 10.0.13 packages. That is higher than the 8.x versions the core package needs on .NET Standard 2.0, so an application that references either package at an earlier version gets a package downgrade warning (NU1605, an error by default) and must raise that version. On .NET 10.0 both are part of the runtime.
+On .NET 8.0 and .NET Standard 2.0, this package needs `System.Text.Json` 10.0.16, and `Microsoft.Extensions.AI` 10.11.0 brings in `System.Diagnostics.DiagnosticSource` 10.0.13, among other 10.0.13 packages. Those are higher than the 8.x versions the core package needs on .NET Standard 2.0, so an application that references either package at an earlier version gets a package downgrade warning (NU1605, an error by default) and must raise that version. On .NET 10.0 both are part of the runtime.
 
 ## Migration notes
 

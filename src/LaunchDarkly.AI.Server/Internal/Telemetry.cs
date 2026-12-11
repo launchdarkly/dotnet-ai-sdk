@@ -33,6 +33,9 @@ namespace LaunchDarkly.AI.Server.Internal
         /// <summary>The provider name written when the config names none.</summary>
         internal const string DefaultProvider = "openai";
 
+        /// <summary>The <c>error.type</c> of a tool span that ends in error.</summary>
+        internal const string ToolErrorType = "tool_error";
+
         // Compact JSON with raw UTF-8 and no HTML escaping, as JSON.stringify writes it.
         private static readonly JsonSerializerOptions _compactJson = new JsonSerializerOptions
         {
@@ -127,7 +130,8 @@ namespace LaunchDarkly.AI.Server.Internal
         /// <summary>
         /// Writes the attributes and the <c>feature_flag</c> event that tie a root span to its AI Config,
         /// from the SDK's <c>__ld</c> tracking entry. Without the entry only
-        /// <c>launchdarkly.operation.type</c> is written.
+        /// <c>launchdarkly.operation.type</c> is written. A known environment ID is written as both
+        /// <c>launchdarkly.environment.id</c> and the event's <c>feature_flag.set.id</c>.
         /// </summary>
         /// <param name="activity">The root span.</param>
         /// <param name="variables">The handler's variables.</param>
@@ -153,6 +157,14 @@ namespace LaunchDarkly.AI.Server.Internal
                 activity.SetTag("launchdarkly.config.key", ld.ConfigKey);
                 activity.SetTag("launchdarkly.variation.key", ld.VariationKey);
                 activity.SetTag("launchdarkly.run.id", ld.RunId);
+
+                // The environment ID goes on the span and on the event, from the same value, and the
+                // span attribute does not depend on the event.
+                var environmentId = string.IsNullOrEmpty(ld.EnvironmentId) ? null : ld.EnvironmentId;
+                if (environmentId != null)
+                {
+                    activity.SetTag("launchdarkly.environment.id", environmentId);
+                }
                 if (!string.IsNullOrEmpty(ld.GraphKey))
                 {
                     activity.SetTag("launchdarkly.graph.key", ld.GraphKey);
@@ -163,6 +175,11 @@ namespace LaunchDarkly.AI.Server.Internal
                     { "feature_flag.key", ld.ConfigKey },
                     { "feature_flag.provider.name", "LaunchDarkly" },
                 };
+                if (environmentId != null)
+                {
+                    tags.Add("feature_flag.set.id", environmentId);
+                }
+
                 var hasVariationKey = !string.IsNullOrEmpty(ld.VariationKey);
                 if (hasVariationKey)
                 {
@@ -316,6 +333,22 @@ namespace LaunchDarkly.AI.Server.Internal
             catch (Exception e)
             {
                 SdkLog.Logger.Debug("Could not record an error on a span: {0}", e.Message);
+            }
+        }
+
+        /// <summary>
+        /// Records <paramref name="error"/> on a tool span as <see cref="RecordError"/> does, and adds
+        /// <c>error.type</c> <c>tool_error</c> beside the status and the exception. A cancellation gets
+        /// no <c>error.type</c>: it says the run was stopped, not that the call failed.
+        /// </summary>
+        /// <param name="activity">The <c>execute_tool</c> span.</param>
+        /// <param name="error">The exception that ended the call.</param>
+        internal static void RecordToolError(Activity? activity, Exception error)
+        {
+            RecordError(activity, error);
+            if (activity != null && error is not OperationCanceledException)
+            {
+                activity.SetTag("error.type", ToolErrorType);
             }
         }
 

@@ -16,6 +16,8 @@
     <PackageVersion Include="Microsoft.Extensions.AI" Version="10.11.0" />
     <!-- In-box on net8.0 and later; needed as packages on netstandard2.0 only. -->
     <PackageVersion Include="System.Diagnostics.DiagnosticSource" Version="8.0.1" />
+    <!-- The core package's minimum. LaunchDarkly.AI.Server.ExtensionsAI raises it to 10.0.16 with a
+         VersionOverride, because Microsoft.Extensions.AI brings in a vulnerable 10.0.13. -->
     <PackageVersion Include="System.Text.Json" Version="8.0.6" />
   </ItemGroup>
 

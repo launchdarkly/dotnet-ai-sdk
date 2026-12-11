@@ -18,6 +18,13 @@
     <PackageReference Include="Microsoft.Extensions.AI" />
   </ItemGroup>
 
+  <!-- Microsoft.Extensions.AI 10.11 brings in System.Text.Json 10.0.13, which has known
+       vulnerabilities fixed in 10.0.16, so this package raises it. The core package keeps its
+       lower minimum. On .NET 10.0 System.Text.Json is part of the runtime. -->
+  <ItemGroup Condition="'$(TargetFramework)' != 'net10.0'">
+    <PackageReference Include="System.Text.Json" VersionOverride="10.0.16" />
+  </ItemGroup>
+
   <!-- The tests read the package identity constants. Release builds are strong-named, so the
        friend assembly is named with the shared public key. -->
   <ItemGroup>

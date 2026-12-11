@@ -92,7 +92,7 @@ namespace LaunchDarkly.AI.Server
             cancellationToken.ThrowIfCancellationRequested();
 
             var client = await Lifecycle.GetLdClientAsync(cancellationToken).ConfigureAwait(false);
-            var value = client.JsonVariation(_key, context, LdValue.Null);
+            var value = EnvironmentIdHook.Evaluate(() => client.JsonVariation(_key, context, LdValue.Null), out var environmentId);
             var (config, meta) = ConfigParser.Parse(_key, value);
             if (config.JudgeConfiguration != null)
             {
@@ -100,7 +100,7 @@ namespace LaunchDarkly.AI.Server
             }
 
             var handler = HandlerSelection.Select(ResolveHandlers(), config.Provider.Name, Modes.Normalize(meta.Mode));
-            var trackData = InvokeTracking.CreateTrackData(config, meta);
+            var trackData = InvokeTracking.CreateTrackData(config, meta) with { EnvironmentId = environmentId };
 
             var scoped = ToolRouting.Scope(config.Tools, ResolveTools());
             var tools = ToolRouting.Wrap(scoped, toolKey => InvokeTracking.TrackToolCall(client, context, trackData, toolKey));
