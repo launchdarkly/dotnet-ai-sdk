@@ -47,6 +47,7 @@ namespace LaunchDarkly.AI.Examples.Snippets
             });
 
             // TrackAsync brackets the provider call: one tracked run on the served variation.
+            // The second argument reads the response's token counts and text; without it no tokens are tracked.
             var answer = await resolved.TrackAsync(
                 _ => callProvider(resolved.Prompt.Text!, resolved.Model!, question),
                 result => new TrackedOutput { Text = result.Text, Usage = new TokenUsage { Input = result.Input, Output = result.Output } },

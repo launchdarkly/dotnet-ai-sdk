@@ -280,6 +280,28 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
         }
 
         [Fact]
+        public async Task AnotherVariation_PutsItsTextInTheFirstSystemMessagesPlace_AndKeepsTheOrder()
+        {
+            Serve(Candidate);
+            var first = new ChatMessage(ChatRole.User, "first");
+            var system = new ChatMessage(ChatRole.System, CodeText);
+            var middle = new ChatMessage(ChatRole.Assistant, "middle");
+            var later = new ChatMessage(ChatRole.System, "A later system message.");
+            var last = new ChatMessage(ChatRole.User, "last");
+            var messages = new List<ChatMessage> { first, system, middle, later, last };
+
+            var resolved = await ChatClientResolver.ResolveChatOptionsAsync(Args(messages: messages));
+
+            Assert.Equal(4, resolved.Messages!.Count);
+            Assert.Same(first, resolved.Messages[0]);
+            Assert.Equal(ChatRole.System, resolved.Messages[1].Role);
+            Assert.Equal("Served for Ada.", resolved.Messages[1].Text);
+            Assert.Same(middle, resolved.Messages[2]);
+            Assert.Same(last, resolved.Messages[3]);
+            Assert.Equal(new[] { first, system, middle, later, last }, messages);
+        }
+
+        [Fact]
         public async Task AnotherVariation_WithTools_SelectsTheCodesToolsByNameAndReplacesDescriptions()
         {
             Serve(j =>
@@ -467,6 +489,121 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             Assert.Empty(fake.Events("$ld:ai:tool_call"));
         }
 
+        private async Task<ResolvedChatOptions> ResolveWithToolLoopAsync(ChatOptions options, string linked = "v1")
+        {
+            var app = new ChatClientBuilder(_chat).UseFunctionInvocation().Build();
+            return await ChatClientResolver.ResolveChatOptionsAsync(new ResolveChatOptionsArgs
+            {
+                Key = Fixtures.ConfigKey,
+                Context = Fixtures.UserContext,
+                LinkedVariation = linked,
+                ChatClient = app,
+                Options = options,
+            });
+        }
+
+        [Fact]
+        public async Task LinkedVariation_AToolTheVariationDoesNotAttach_GetsItsSpanButNoToolCallEvent()
+        {
+            var fake = Serve(j => j["tools"] = new JsonObject { ["lookup"] = Fixtures.ToolJson("lookup") });
+            _chat.ThenToolCall("lookup", new Dictionary<string, object?> { ["q"] = "a" }, "c1")
+                .ThenToolCall("other", new Dictionary<string, object?> { ["q"] = "b" }, "c2")
+                .ThenText("done");
+            using var spans = new SpanRecorder();
+            var resolved = await ResolveWithToolLoopAsync(CodeOptions(Lookup(), Other()));
+
+            await resolved.ChatClient.GetResponseAsync("go", resolved.Options);
+
+            Assert.Equal("lookup", Assert.Single(fake.Events("$ld:ai:tool_call")).DataString("toolKey"));
+            Assert.Equal(spans.Root.SpanId, spans.Single("execute_tool lookup").ParentSpanId);
+            Assert.Equal(spans.Root.SpanId, spans.Single("execute_tool other").ParentSpanId);
+        }
+
+        [Fact]
+        public async Task LinkedVariationWithoutTools_TracksNoToolCallEvents()
+        {
+            var fake = Serve();
+            _chat.ThenToolCall("lookup", new Dictionary<string, object?> { ["q"] = "a" }).ThenText("done");
+            using var spans = new SpanRecorder();
+            var resolved = await ResolveWithToolLoopAsync(CodeOptions(Lookup()));
+
+            await resolved.ChatClient.GetResponseAsync("go", resolved.Options);
+
+            Assert.Empty(fake.Events("$ld:ai:tool_call"));
+            Assert.NotNull(spans.Single("execute_tool lookup"));
+        }
+
+        [Theory]
+        [InlineData("v1")]
+        [InlineData("other-linked")]
+        public async Task AToolWhoseNameDiffersFromItsKey_IsMatchedAndTrackedByTheKey(string linked)
+        {
+            // The variation's tool is keyed "lookup" with the name field "Lookup Weather". The code
+            // function named by the key is selected and tracked under it; one named by the name field is not.
+            var fake = Serve(j =>
+            {
+                j["tools"] = new JsonObject { ["lookup"] = Fixtures.ToolJson("Lookup Weather", "Served description.") };
+            });
+            var byName = AIFunctionFactory.Create((string q) => q, "Lookup Weather", "Named like the name field.");
+            _chat.ThenToolCall("lookup", new Dictionary<string, object?> { ["q"] = "a" }, "c1")
+                .ThenToolCall("Lookup Weather", new Dictionary<string, object?> { ["q"] = "b" }, "c2")
+                .ThenText("done");
+            var resolved = await ResolveWithToolLoopAsync(CodeOptions(Lookup(), byName), linked);
+
+            await resolved.ChatClient.GetResponseAsync("go", resolved.Options);
+
+            Assert.Equal("lookup", Assert.Single(fake.Events("$ld:ai:tool_call")).DataString("toolKey"));
+            if (linked == "other-linked")
+            {
+                Assert.Equal(ResolvedSource.Variation, resolved.Source);
+                var offered = Assert.Single(resolved.Options!.Tools!);
+                Assert.Equal("lookup", offered.Name);
+                Assert.Equal("Served description.", offered.Description);
+            }
+        }
+
+        [Fact]
+        public async Task AFailedTool_MarksItsSpanWithTheToolErrorType()
+        {
+            Serve(j => j["tools"] = new JsonObject { ["lookup"] = Fixtures.ToolJson("lookup") });
+            var failing = AIFunctionFactory.Create(string (string q) => throw new InvalidOperationException("lookup failed"), "lookup");
+            _chat.ThenToolCall("lookup", new Dictionary<string, object?> { ["q"] = "a" }).ThenText("done");
+            using var spans = new SpanRecorder();
+            var resolved = await ResolveWithToolLoopAsync(CodeOptions(failing));
+
+            await resolved.ChatClient.GetResponseAsync("go", resolved.Options);
+
+            var span = spans.Single("execute_tool lookup");
+            Assert.Equal(System.Diagnostics.ActivityStatusCode.Error, span.Status);
+            Assert.Equal("tool_error", span.AttrString("error.type"));
+            Assert.Equal(typeof(InvalidOperationException).FullName, span.Event("exception")!.Value.EventAttr("exception.type"));
+            Assert.Null(spans.Root.Attr("error.type"));
+        }
+
+        [Fact]
+        public async Task ACancelledTool_HasNoErrorType()
+        {
+            Serve(j => j["tools"] = new JsonObject { ["lookup"] = Fixtures.ToolJson("lookup") });
+            var cancelled = AIFunctionFactory.Create(string (string q) => throw new OperationCanceledException("cancelled"), "lookup");
+            _chat.ThenToolCall("lookup", new Dictionary<string, object?> { ["q"] = "a" }).ThenText("done");
+            using var spans = new SpanRecorder();
+            var resolved = await ResolveWithToolLoopAsync(CodeOptions(cancelled));
+
+            try
+            {
+                await resolved.ChatClient.GetResponseAsync("go", resolved.Options);
+            }
+            catch (OperationCanceledException)
+            {
+                // Whether the client's tool loop rethrows a cancellation is its own choice.
+            }
+
+            var span = spans.Single("execute_tool lookup");
+            Assert.Equal(System.Diagnostics.ActivityStatusCode.Error, span.Status);
+            Assert.Equal(typeof(OperationCanceledException).FullName, span.Event("exception")!.Value.EventAttr("exception.type"));
+            Assert.Null(span.Attr("error.type"));
+        }
+
         [Fact]
         public async Task TwoCallsOnTheWrappedClient_AreTwoRuns_AndConcurrentCallsDoNotMix()
         {
@@ -500,10 +637,10 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
         }
 
         [Fact]
-        public async Task AStreamingCall_IsOneTrackedRun()
+        public async Task AStreamingCall_PassesThroughUntracked_AndLogsOnce()
         {
             var fake = Serve();
-            _chat.ThenText("streamed", FakeChatClient.Usage(2, 3));
+            _chat.ThenText("streamed", FakeChatClient.Usage(2, 3)).ThenText("again");
             using var spans = new SpanRecorder();
             var resolved = await ChatClientResolver.ResolveChatOptionsAsync(Args(CodeOptions()));
 
@@ -513,11 +650,64 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
                 text += update.Text;
             }
 
-            Assert.Equal("streamed", text);
-            Assert.Single(fake.Events("$ld:ai:generation:success"));
-            Assert.Equal(5.0, Assert.Single(fake.Events("$ld:ai:tokens:total")).Metric);
-            Assert.Single(spans.Named("invoke_agent"));
-            Assert.Empty(spans.Open);
+            await foreach (var update in resolved.ChatClient.GetStreamingResponseAsync("hi", resolved.Options))
+            {
+                text += update.Text;
+            }
+
+            Assert.Equal("streamedagain", text);
+            Assert.Empty(AiEvents(fake));
+            Assert.Empty(spans.Finished);
+            Assert.Single(Logged(LogLevel.Info), m => m.Contains("streaming") && m.Contains(Fixtures.ConfigKey));
+        }
+
+        [Fact]
+        public async Task AStreamingToolLoop_RunsTheToolUntracked_AndLeavesNoRunBehind()
+        {
+            var fake = Serve(j => j["tools"] = new JsonObject { ["lookup"] = Fixtures.ToolJson("lookup") });
+            var ran = new List<string>();
+            _chat.ThenToolCall("lookup", new Dictionary<string, object?> { ["q"] = "flags" }, "call-1").ThenText("done");
+            var app = new ChatClientBuilder(_chat).UseFunctionInvocation().Build();
+            using var spans = new SpanRecorder();
+            var resolved = await ChatClientResolver.ResolveChatOptionsAsync(new ResolveChatOptionsArgs
+            {
+                Key = Fixtures.ConfigKey,
+                Context = Fixtures.UserContext,
+                LinkedVariation = "v1",
+                ChatClient = app,
+                Options = CodeOptions(Lookup(ran)),
+            });
+
+            var text = "";
+            await foreach (var update in resolved.ChatClient.GetStreamingResponseAsync("look it up", resolved.Options))
+            {
+                text += update.Text;
+            }
+
+            await ((AIFunction)resolved.Options!.Tools![0]).InvokeAsync(new AIFunctionArguments { ["q"] = "after" });
+
+            Assert.Equal("done", text);
+            Assert.Equal(new[] { "flags", "after" }, ran);
+            Assert.Empty(AiEvents(fake));
+            Assert.Empty(spans.Finished);
+        }
+
+        [Theory]
+        [InlineData("v1")]
+        [InlineData("other-linked")]
+        public async Task ARun_CarriesTheEnvironmentIdOfItsEvaluation(string linked)
+        {
+            var fake = Serve();
+            fake.Hooks.Add(new LaunchDarkly.AI.Server.Internal.EnvironmentIdHook());
+            fake.EnvironmentId = "env-123";
+            using var spans = new SpanRecorder();
+
+            var resolved = await ChatClientResolver.ResolveChatOptionsAsync(Args(CodeOptions(), linked: linked));
+            await resolved.ChatClient.GetResponseAsync("hi", resolved.Options);
+
+            Assert.Equal("env-123", spans.Root.AttrString("launchdarkly.environment.id"));
+            Assert.Equal("env-123", spans.Root.Event("feature_flag")!.Value.EventAttr("feature_flag.set.id"));
+            Assert.Null(Assert.Single(spans.Named("chat ")).Attr("launchdarkly.environment.id"));
         }
 
         [Fact]

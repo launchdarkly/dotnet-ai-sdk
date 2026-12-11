@@ -95,8 +95,9 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
         public IReadOnlyList<ChatMessage>? Messages { get; }
 
         /// <summary>
-        /// The chat client to call. On a tracked row it wraps the app's client: each call is one run,
-        /// tracked under the served variation. On the fallback row it is the app's own client.
+        /// The chat client to call. On a tracked row it wraps the app's client: each
+        /// <c>GetResponseAsync</c> call is one run, tracked under the served variation, and a streaming
+        /// call passes through untracked. On the fallback row it is the app's own client.
         /// </summary>
         public IChatClient ChatClient { get; }
 
@@ -123,9 +124,12 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
         /// <remarks>
         /// The flag is evaluated once per call. The call never throws for a LaunchDarkly condition:
         /// each one is logged once per process per config key. Call the returned
-        /// <see cref="ResolvedChatOptions.ChatClient"/> with the returned options and messages; each call
-        /// is one run with its own run ID. A tool loop inside the app's client (for example
-        /// <c>UseFunctionInvocation()</c>) runs within that one call, and the wrapped tools report their calls.
+        /// <see cref="ResolvedChatOptions.ChatClient"/> with the returned options and messages; each
+        /// <c>GetResponseAsync</c> call is one run with its own run ID and one <c>chat</c> span. A tool loop
+        /// inside the app's client (for example <c>UseFunctionInvocation()</c>) runs within that one call
+        /// and that one span, and the wrapped tools report their calls: a tool whose name is a tool key of
+        /// the served variation tracks a tool-call event, and every wrapped tool writes its span. A
+        /// streaming call passes through untracked.
         /// </remarks>
         /// <param name="args">The config key, context, linked variation and the app's own objects.</param>
         /// <param name="cancellationToken">Cancels the wait for the client.</param>
@@ -190,7 +194,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
                 var linked = args.Options?.Clone();
                 if (linked?.Tools != null)
                 {
-                    linked.Tools = linked.Tools.Select(t => t is AIFunction f ? new TrackedFunction(f, resolution, null) : t).ToList();
+                    linked.Tools = linked.Tools.Select(t => t is AIFunction f ? new TrackedFunction(f, resolution, null, IsVariationTool(served, f.Name)) : t).ToList();
                 }
 
                 return new ResolvedChatOptions(
@@ -231,8 +235,23 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
             var messages = args.Messages;
             if (args.Options?.Instructions == null && codeSystem.Count > 0)
             {
-                var copy = new List<ChatMessage> { new ChatMessage(ChatRole.System, rendered) };
-                copy.AddRange(args.Messages!.Where(m => m.Role != ChatRole.System));
+                // The rendered text takes the first system message's place; the others are dropped
+                // where they are, so every other message keeps its position.
+                var copy = new List<ChatMessage>();
+                var replaced = false;
+                foreach (var message in args.Messages!)
+                {
+                    if (message.Role != ChatRole.System)
+                    {
+                        copy.Add(message);
+                    }
+                    else if (!replaced)
+                    {
+                        copy.Add(new ChatMessage(ChatRole.System, rendered));
+                        replaced = true;
+                    }
+                }
+
                 messages = copy;
             }
             else
@@ -247,6 +266,11 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
                 messages,
                 new TrackedChatClient(args.ChatClient!, resolution, sentModel, served.Provider.Name));
         }
+
+        // Whether a code tool's name is a tool key of the served variation, so its calls are tracked
+        // under that key. Tools are offered and routed by their config key, never their name field.
+        private static bool IsVariationTool(AiConfig served, string name) =>
+            served.Tools != null && served.Tools.ContainsKey(name);
 
         // The variation's tools, when it has a tools field, select the code's function tools by name and
         // replace their descriptions; other tools (hosted tools) stay. A variation tool with no code tool
@@ -275,7 +299,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
 
                 // A declaration the app invokes itself keeps its own description.
                 selected.Add(declaration is AIFunction function
-                    ? new TrackedFunction(function, resolution, definition?.Description)
+                    ? new TrackedFunction(function, resolution, definition?.Description, IsVariationTool(served, function.Name))
                     : declaration);
             }
 

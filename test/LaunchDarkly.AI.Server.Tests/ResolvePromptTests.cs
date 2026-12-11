@@ -231,7 +231,7 @@ namespace LaunchDarkly.AI.Server.Tests
         }
 
         [Fact]
-        public async Task LinkedVariationOwnedByLaunchDarkly_ThatCannotRun_FallsBackUntrackedWithTheWarning()
+        public async Task LinkedVariationOwnedByLaunchDarkly_WithClassifiersOnly_MapsToAnEmptyPrompt()
         {
             var fake = Serve(j =>
             {
@@ -244,10 +244,10 @@ namespace LaunchDarkly.AI.Server.Tests
             var resolved = await LdAi.ResolvePromptAsync(args);
             await resolved.TrackAsync(_ => Call());
 
-            Assert.Equal(ResolvedSource.Fallback, resolved.Source);
-            Assert.Same(args.Prompt, resolved.Prompt);
-            Assert.Empty(AiEvents(fake));
-            Assert.Single(Logged(LogLevel.Warn), m => m.Contains("cannot run"));
+            Assert.Equal(ResolvedSource.Variation, resolved.Source);
+            Assert.Equal("", resolved.Prompt.Text);
+            Assert.Single(fake.Events("$ld:ai:generation:success"));
+            Assert.DoesNotContain(Logged(LogLevel.Warn), m => m.Contains("cannot run"));
         }
 
         [Fact]
@@ -354,7 +354,7 @@ namespace LaunchDarkly.AI.Server.Tests
         }
 
         [Fact]
-        public async Task AnotherVariationThatCannotRun_ReturnsTheCodesValuesUntrackedAndWarnsOnce()
+        public async Task AnotherVariationWithClassifiersOnly_MapsToAnEmptyPromptInTheCodesShape()
         {
             var fake = Serve(j =>
             {
@@ -362,16 +362,18 @@ namespace LaunchDarkly.AI.Server.Tests
                 j.Remove("instructions");
                 j["classifiers"] = new JsonArray { new JsonObject { ["name"] = "c" } };
             });
-            var args = Args();
 
-            var resolved = await LdAi.ResolvePromptAsync(args);
-            await LdAi.ResolvePromptAsync(args);
-            await resolved.TrackAsync(_ => Call());
+            var text = await LdAi.ResolvePromptAsync(Args());
+            var messages = await LdAi.ResolvePromptAsync(Args(new Prompt(new List<ConfigMessage> { new ConfigMessage(MessageRoles.System, CodeText) })));
+            await text.TrackAsync(_ => Call());
 
-            Assert.Equal(ResolvedSource.Fallback, resolved.Source);
-            Assert.Same(args.Prompt, resolved.Prompt);
-            Assert.Empty(AiEvents(fake));
-            Assert.Single(Logged(LogLevel.Warn), m => m.Contains("\"classifier\"") && m.Contains("cannot run"));
+            Assert.Equal(ResolvedSource.Variation, text.Source);
+            Assert.Equal("classifier", text.VariationKey);
+            Assert.Equal("", text.Prompt.Text);
+            Assert.Equal("test-model", text.Model);
+            Assert.Empty(messages.Prompt.Messages!);
+            Assert.Single(fake.Events("$ld:ai:generation:success"));
+            Assert.DoesNotContain(Logged(LogLevel.Warn), m => m.Contains("cannot run"));
         }
 
         // ---- Fallback rows ----
@@ -524,6 +526,75 @@ namespace LaunchDarkly.AI.Server.Tests
             Assert.Empty(fake.Events("$ld:ai:generation:success"));
             Assert.Equal(System.Diagnostics.ActivityStatusCode.Error, spans.Root.Status);
             Assert.Empty(spans.Open);
+        }
+
+        [Theory]
+        [InlineData(Linked)]
+        [InlineData("other-linked")]
+        public async Task ARun_CarriesTheEnvironmentIdOfItsEvaluation(string linked)
+        {
+            var fake = Serve();
+            fake.Hooks.Add(new LaunchDarkly.AI.Server.Internal.EnvironmentIdHook());
+            fake.EnvironmentId = "env-123";
+            using var spans = new SpanRecorder();
+
+            await (await LdAi.ResolvePromptAsync(Args(linked: linked))).TrackAsync(_ => Call(), Describe);
+
+            Assert.Equal("env-123", spans.Root.AttrString("launchdarkly.environment.id"));
+            Assert.Equal("env-123", spans.Root.Event("feature_flag")!.Value.EventAttr("feature_flag.set.id"));
+            Assert.Null(Assert.Single(spans.Named("chat ")).Attr("launchdarkly.environment.id"));
+            Assert.All(AiEvents(fake), t => Assert.False(t.HasData("environmentId")));
+        }
+
+        [Fact]
+        public async Task ARunWithoutTheHook_HasNoEnvironmentId()
+        {
+            var fake = Serve();
+            fake.EnvironmentId = "env-123";
+            using var spans = new SpanRecorder();
+
+            await (await LdAi.ResolvePromptAsync(Args())).TrackAsync(_ => Call());
+
+            Assert.Null(spans.Root.Attr("launchdarkly.environment.id"));
+        }
+
+        [Theory]
+        [InlineData(Linked)]
+        [InlineData("other-linked")]
+        public async Task WithoutAProvider_GenAiSystemIsTheVariationsProvider_LikeGenAiProviderName(string linked)
+        {
+            Serve(j => j["provider"] = new JsonObject { ["name"] = "Anthropic" });
+            using var spans = new SpanRecorder();
+            var args = new ResolvePromptArgs
+            {
+                Key = Fixtures.ConfigKey,
+                Context = Fixtures.UserContext,
+                LinkedVariation = linked,
+                Prompt = new Prompt(CodeText),
+            };
+
+            await (await LdAi.ResolvePromptAsync(args)).TrackAsync(_ => Call());
+
+            foreach (var span in new[] { spans.Root, Assert.Single(spans.Named("chat ")) })
+            {
+                Assert.Equal("anthropic", span.AttrString("gen_ai.provider.name"));
+                Assert.Equal("anthropic", span.AttrString("gen_ai.system"));
+            }
+        }
+
+        [Fact]
+        public async Task ARunWithoutDescribe_TracksNoTokens_AndLogsThatOnceAtDebug()
+        {
+            var fake = Serve();
+            var resolved = await LdAi.ResolvePromptAsync(Args());
+
+            await resolved.TrackAsync(_ => Call());
+            await resolved.TrackAsync(_ => Call());
+            await resolved.TrackAsync(_ => Call(), Describe);
+
+            Assert.Equal(3, fake.Events("$ld:ai:generation:success").Count);
+            Assert.Single(fake.Events("$ld:ai:tokens:total"));
+            Assert.Single(Logged(LogLevel.Debug), m => m.Contains("describe") && m.Contains(Fixtures.ConfigKey));
         }
 
         [Fact]

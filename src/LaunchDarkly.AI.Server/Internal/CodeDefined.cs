@@ -24,7 +24,8 @@ namespace LaunchDarkly.AI.Server.Internal
             AiConfig? config,
             VariationMeta? meta,
             LdValue value,
-            bool captureContent)
+            bool captureContent,
+            string? environmentId)
         {
             Source = source;
             Key = key;
@@ -34,6 +35,7 @@ namespace LaunchDarkly.AI.Server.Internal
             Meta = meta;
             Value = value;
             CaptureContent = captureContent;
+            EnvironmentId = environmentId;
         }
 
         /// <summary>One of <see cref="ResolvedSource"/>.</summary>
@@ -64,13 +66,19 @@ namespace LaunchDarkly.AI.Server.Internal
         internal bool CaptureContent { get; }
 
         /// <summary>
+        /// The environment ID the client handed its hooks for this evaluation, or <see langword="null"/>
+        /// when unknown.
+        /// </summary>
+        internal string? EnvironmentId { get; }
+
+        /// <summary>
         /// Whether the code's prompt or model differs from the linked variation's served copy. Only set
         /// on the linked row; never chooses content.
         /// </summary>
         internal bool Drift { get; private set; }
 
         internal static CodeResolution Fallback(string key, Context context, bool captureContent, ILdClient? client = null) =>
-            new CodeResolution(ResolvedSource.Fallback, key, context, client, null, null, LdValue.Null, captureContent);
+            new CodeResolution(ResolvedSource.Fallback, key, context, client, null, null, LdValue.Null, captureContent, null);
 
         internal static CodeResolution Served(
             string source,
@@ -80,8 +88,9 @@ namespace LaunchDarkly.AI.Server.Internal
             AiConfig config,
             VariationMeta meta,
             LdValue value,
-            bool captureContent) =>
-            new CodeResolution(source, key, context, client, config, meta, value, captureContent);
+            bool captureContent,
+            string? environmentId) =>
+            new CodeResolution(source, key, context, client, config, meta, value, captureContent, environmentId);
 
         /// <summary>
         /// Records drift on the linked row, and logs it at info once per variation version.
@@ -207,6 +216,7 @@ namespace LaunchDarkly.AI.Server.Internal
             }
 
             EvaluationDetail<LdValue> detail;
+            string? environmentId;
             try
             {
                 if (!client.Initialized)
@@ -214,7 +224,8 @@ namespace LaunchDarkly.AI.Server.Internal
                     return Unreachable(key, context, capture, "the LaunchDarkly client is not initialized");
                 }
 
-                detail = client.JsonVariationDetail(key, context, LdValue.Null);
+                // Through the SDK's hook, so the run's spans carry the environment ID, as InvokeAsync's do.
+                detail = EnvironmentIdHook.Evaluate(() => client.JsonVariationDetail(key, context, LdValue.Null), out environmentId);
             }
             catch (Exception e)
             {
@@ -272,7 +283,7 @@ namespace LaunchDarkly.AI.Server.Internal
                 }
             }
 
-            return CodeResolution.Served(source, key, context, client, config, meta, detail.Value, capture);
+            return CodeResolution.Served(source, key, context, client, config, meta, detail.Value, capture, environmentId);
         }
 
         /// <summary>
@@ -470,7 +481,7 @@ namespace LaunchDarkly.AI.Server.Internal
             {
                 SdkState.MarkInvoked();
                 var config = resolution.Config!;
-                var data = InvokeTracking.CreateTrackData(config, resolution.Meta!);
+                var data = InvokeTracking.CreateTrackData(config, resolution.Meta!) with { EnvironmentId = resolution.EnvironmentId };
                 var providerName = Telemetry.ProviderName(provider ?? config.Provider.Name);
                 var root = Telemetry.StartInvokeAgent(system, providerName, model);
                 Telemetry.SetConfigAttributes(

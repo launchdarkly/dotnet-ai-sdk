@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using LaunchDarkly.AI.Server.Internal;
+using LaunchDarkly.Logging;
 using LaunchDarkly.Sdk;
 
 namespace LaunchDarkly.AI.Server
@@ -179,6 +180,11 @@ namespace LaunchDarkly.AI.Server
         /// success or error, token counts and an <c>invoke_agent</c> span with one <c>chat</c> span, all
         /// under one run ID. On the fallback row it runs the call and records nothing.
         /// </summary>
+        /// <remarks>
+        /// The core package knows no provider's response type, so token counts come only from
+        /// <paramref name="describe"/>. Without it a run tracks its duration and success but no tokens,
+        /// and its <c>chat</c> span records no completion; this is logged once per config key at debug.
+        /// </remarks>
         /// <typeparam name="T">The provider's response type.</typeparam>
         /// <param name="call">The provider call. It is given <paramref name="cancellationToken"/>.</param>
         /// <param name="describe">Reads the response's token counts and text, or <see langword="null"/>.
@@ -198,8 +204,11 @@ namespace LaunchDarkly.AI.Server
                 throw new ArgumentNullException(nameof(call));
             }
 
+            // No framework sits between the app and its provider, so gen_ai.system is the provider, as
+            // in the other SDKs, and it is the same resolved name as gen_ai.provider.name.
+            var provider = Telemetry.ProviderName(Provider ?? _resolution.Config?.Provider.Name);
             var run = _resolution.Tracks
-                ? CodeRun.TryStart(_resolution, Telemetry.ProviderName(Provider), Provider, RunModel)
+                ? CodeRun.TryStart(_resolution, provider, provider, RunModel)
                 : null;
             if (run == null)
             {
@@ -220,7 +229,16 @@ namespace LaunchDarkly.AI.Server
             }
 
             TrackedOutput? output = null;
-            if (describe != null)
+            if (describe == null)
+            {
+                CodeResolver.LogOnce(
+                    LogLevel.Debug,
+                    "no-describe",
+                    _resolution.Key,
+                    "A tracked run of AI Config \"{0}\" has no describe callback, so it tracks no tokens and records no completion.",
+                    _resolution.Key);
+            }
+            else
             {
                 try
                 {
@@ -290,10 +308,9 @@ namespace LaunchDarkly.AI.Server
                     args.Key,
                     meta.VariationKey ?? "",
                     warn: true);
-                if (rendered == null)
-                {
-                    return Code(resolution.CannotRun("it has no instructions or messages"));
-                }
+                // A variation with neither (one with classifiers only) maps to an empty prompt in the
+                // code's shape, as in the other SDKs: the served variation always maps.
+                rendered ??= args.Prompt.Text != null ? new Prompt("") : new Prompt(Array.Empty<ConfigMessage>());
 
                 var parameters = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
                 foreach (var entry in codeParameters)
