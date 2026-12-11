@@ -1,3 +1,5 @@
+// Used only by the real-client tests, which do not run on .NET Framework (see EnvironmentIdTests).
+#if !NETFRAMEWORK
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -153,3 +155,4 @@ namespace LaunchDarkly.AI.Server.Tests
         }
     }
 }
+#endif
