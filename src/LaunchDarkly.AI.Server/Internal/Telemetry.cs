@@ -33,6 +33,9 @@ namespace LaunchDarkly.AI.Server.Internal
         /// <summary>The provider name written when the config names none.</summary>
         internal const string DefaultProvider = "openai";
 
+        /// <summary>The <c>error.type</c> of a tool span that ends in error.</summary>
+        internal const string ToolErrorType = "tool_error";
+
         // Compact JSON with raw UTF-8 and no HTML escaping, as JSON.stringify writes it.
         private static readonly JsonSerializerOptions _compactJson = new JsonSerializerOptions
         {
@@ -316,6 +319,22 @@ namespace LaunchDarkly.AI.Server.Internal
             catch (Exception e)
             {
                 SdkLog.Logger.Debug("Could not record an error on a span: {0}", e.Message);
+            }
+        }
+
+        /// <summary>
+        /// Records <paramref name="error"/> on a tool span as <see cref="RecordError"/> does, and adds
+        /// <c>error.type</c> <c>tool_error</c> beside the status and the exception. A cancellation gets
+        /// no <c>error.type</c>: it says the run was stopped, not that the call failed.
+        /// </summary>
+        /// <param name="activity">The <c>execute_tool</c> span.</param>
+        /// <param name="error">The exception that ended the call.</param>
+        internal static void RecordToolError(Activity? activity, Exception error)
+        {
+            RecordError(activity, error);
+            if (activity != null && error is not OperationCanceledException)
+            {
+                activity.SetTag("error.type", ToolErrorType);
             }
         }
 

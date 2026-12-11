@@ -86,7 +86,8 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
         /// Runs one tool call the model requested, in an <c>execute_tool</c> span under
         /// <paramref name="root"/>. The name is resolved only against the offered tools; any other name
         /// fails closed with an <see cref="LdAiException"/> naming the tool, and runs nothing. A tool's
-        /// exception is recorded on the span and rethrown unchanged.
+        /// exception is recorded on the span, with <c>error.type</c> <c>tool_error</c> unless it is a
+        /// cancellation, and rethrown unchanged.
         /// </summary>
         /// <param name="call">The model's tool call.</param>
         /// <param name="root">The run's root span.</param>
@@ -118,7 +119,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
             }
             catch (Exception e)
             {
-                Telemetry.RecordError(span, e);
+                Telemetry.RecordToolError(span, e);
                 throw;
             }
         }
