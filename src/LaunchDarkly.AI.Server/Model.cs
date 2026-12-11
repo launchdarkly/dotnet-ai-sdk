@@ -298,6 +298,13 @@ namespace LaunchDarkly.AI.Server
 
         /// <summary>The pinned model config version, when present.</summary>
         public long? ModelVersion { get; init; }
+
+        /// <summary>
+        /// The LaunchDarkly environment ID, when the client knows it: the root span's
+        /// <c>launchdarkly.environment.id</c> and the <c>feature_flag</c> event's
+        /// <c>feature_flag.set.id</c>. Internal for now: not sent with the tracked events.
+        /// </summary>
+        internal string? EnvironmentId { get; init; }
     }
 
     /// <summary>

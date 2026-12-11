@@ -130,7 +130,8 @@ namespace LaunchDarkly.AI.Server.Internal
         /// <summary>
         /// Writes the attributes and the <c>feature_flag</c> event that tie a root span to its AI Config,
         /// from the SDK's <c>__ld</c> tracking entry. Without the entry only
-        /// <c>launchdarkly.operation.type</c> is written.
+        /// <c>launchdarkly.operation.type</c> is written. A known environment ID is written as both
+        /// <c>launchdarkly.environment.id</c> and the event's <c>feature_flag.set.id</c>.
         /// </summary>
         /// <param name="activity">The root span.</param>
         /// <param name="variables">The handler's variables.</param>
@@ -156,6 +157,14 @@ namespace LaunchDarkly.AI.Server.Internal
                 activity.SetTag("launchdarkly.config.key", ld.ConfigKey);
                 activity.SetTag("launchdarkly.variation.key", ld.VariationKey);
                 activity.SetTag("launchdarkly.run.id", ld.RunId);
+
+                // The environment ID goes on the span and on the event, from the same value, and the
+                // span attribute does not depend on the event.
+                var environmentId = string.IsNullOrEmpty(ld.EnvironmentId) ? null : ld.EnvironmentId;
+                if (environmentId != null)
+                {
+                    activity.SetTag("launchdarkly.environment.id", environmentId);
+                }
                 if (!string.IsNullOrEmpty(ld.GraphKey))
                 {
                     activity.SetTag("launchdarkly.graph.key", ld.GraphKey);
@@ -166,6 +175,11 @@ namespace LaunchDarkly.AI.Server.Internal
                     { "feature_flag.key", ld.ConfigKey },
                     { "feature_flag.provider.name", "LaunchDarkly" },
                 };
+                if (environmentId != null)
+                {
+                    tags.Add("feature_flag.set.id", environmentId);
+                }
+
                 var hasVariationKey = !string.IsNullOrEmpty(ld.VariationKey);
                 if (hasVariationKey)
                 {

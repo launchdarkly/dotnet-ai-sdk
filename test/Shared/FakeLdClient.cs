@@ -5,6 +5,7 @@ using System.Text.Json;
 using LaunchDarkly.Logging;
 using LaunchDarkly.Sdk;
 using LaunchDarkly.Sdk.Server;
+using LaunchDarkly.Sdk.Server.Hooks;
 using LaunchDarkly.Sdk.Server.Interfaces;
 using LaunchDarkly.Sdk.Server.Migrations;
 
@@ -45,6 +46,12 @@ namespace LaunchDarkly.AI.TestHelpers
 
         /// <summary>When set, every variation call throws it.</summary>
         public Exception? VariationException { get; set; }
+
+        /// <summary>Hooks each variation call runs before it evaluates, as the real client runs its configured hooks.</summary>
+        public List<Hook> Hooks { get; } = new List<Hook>();
+
+        /// <summary>The environment ID the variation calls hand to <see cref="Hooks"/>, as the real client does.</summary>
+        public string? EnvironmentId { get; set; }
 
         /// <summary>When true, every track call throws.</summary>
         public bool TrackThrows { get; set; }
@@ -144,6 +151,13 @@ namespace LaunchDarkly.AI.TestHelpers
             lock (_lock)
             {
                 _evaluations.Add((key, context));
+            }
+
+            foreach (var hook in Hooks)
+            {
+                hook.BeforeEvaluation(
+                    new EvaluationSeriesContext(key, context, defaultValue, "LdClient.JsonVariation", EnvironmentId),
+                    System.Collections.Immutable.ImmutableDictionary<string, object>.Empty);
             }
 
             if (VariationException != null)

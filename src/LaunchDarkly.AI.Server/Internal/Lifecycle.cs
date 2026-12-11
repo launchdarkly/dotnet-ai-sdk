@@ -246,7 +246,9 @@ namespace LaunchDarkly.AI.Server.Internal
             }
 
             var startWait = options.StartWaitTime is TimeSpan wait && wait > TimeSpan.Zero ? wait : DefaultStartWaitTime;
-            var builder = Configuration.Builder(sdkKey).StartWaitTime(startWait);
+            var builder = Configuration.Builder(sdkKey)
+                .StartWaitTime(startWait)
+                .Hooks(Components.Hooks().Add(new EnvironmentIdHook()));
             if (options.BaseUri != null || options.StreamUri != null || options.EventsUri != null)
             {
                 var endpoints = Components.ServiceEndpoints();
