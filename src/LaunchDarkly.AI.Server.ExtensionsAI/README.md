@@ -126,8 +126,9 @@ The response is the text of the last model turn, with the usage summed over ever
 | `LaunchDarkly.AI.Server` | this repository | The core SDK. |
 | `Microsoft.Extensions.AI.Abstractions` | 10.11.0 or later | `IChatClient` and the message, tool and usage types. |
 | `Microsoft.Extensions.AI` | 10.11.0 or later | The tool loop (`FunctionInvokingChatClient`). |
+| `System.Text.Json` | 10.0.16 or later, except on .NET 10.0 | Raises the 10.0.13 that `Microsoft.Extensions.AI` 10.11 brings in, which has known vulnerabilities. |
 
-On .NET 8.0 and .NET Standard 2.0, `Microsoft.Extensions.AI` 10.11.0 brings in `System.Text.Json` and `System.Diagnostics.DiagnosticSource` 10.0.13, among other 10.0.13 packages. That is higher than the 8.x versions the core package needs on .NET Standard 2.0, so an application that references either package at an earlier version gets a package downgrade warning (NU1605, an error by default) and must raise that version. On .NET 10.0 both are part of the runtime.
+On .NET 8.0 and .NET Standard 2.0, this package needs `System.Text.Json` 10.0.16, and `Microsoft.Extensions.AI` 10.11.0 brings in `System.Diagnostics.DiagnosticSource` 10.0.13, among other 10.0.13 packages. Those are higher than the 8.x versions the core package needs on .NET Standard 2.0, so an application that references either package at an earlier version gets a package downgrade warning (NU1605, an error by default) and must raise that version. On .NET 10.0 both are part of the runtime.
 
 ## Migration notes
 

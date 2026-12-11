@@ -71,7 +71,7 @@ Not required: lazy initialization is the default, and the first invocation initi
 | `Microsoft.Extensions.AI.Abstractions` | 10.11.0 or later | `IChatClient`, `ChatMessage`, `ChatOptions`, `AIFunction` and the usage types. |
 | `Microsoft.Extensions.AI` | 10.11.0 or later | `FunctionInvokingChatClient`, the tool loop. Kept at the same version as the abstractions. |
 
-`Microsoft.Extensions.AI` 10.11.0 raises `System.Text.Json` and `System.Diagnostics.DiagnosticSource` to 10.0.13 on net8.0 and netstandard2.0, above the core package's 8.x minimums. On net10.0 both are in-box.
+`Microsoft.Extensions.AI` 10.11.0 raises `System.Diagnostics.DiagnosticSource` to 10.0.13 on net8.0 and netstandard2.0, and this package raises `System.Text.Json` to 10.0.16 there (10.11.0 brings in 10.0.13, which has known vulnerabilities), both above the core package's 8.x minimums. On net10.0 both are in-box.
 
 ## Common pitfalls
 
