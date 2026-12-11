@@ -50,9 +50,23 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
         /// <inheritdoc/>
         public async Task<ChatResponse> RunAsync(ToolLoopRequest request, CancellationToken cancellationToken)
         {
-            // An AsyncLocal change, so it is undone when this method returns to the handler.
+            // The loop runs with no current activity (see the remarks). The caller's activity is saved
+            // and put back on every exit, so the caller never loses it, whether or not the async
+            // method machinery would undo the change on its own.
+            var callerActivity = Activity.Current;
             Activity.Current = null;
+            try
+            {
+                return await RunWithoutActivityAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                Activity.Current = callerActivity;
+            }
+        }
 
+        private static async Task<ChatResponse> RunWithoutActivityAsync(ToolLoopRequest request, CancellationToken cancellationToken)
+        {
             var turns = new TurnClient(request.Turn);
             using var client = new FunctionInvokingChatClient(turns)
             {
