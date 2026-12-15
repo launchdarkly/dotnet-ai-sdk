@@ -391,9 +391,10 @@ namespace LaunchDarkly.AI.Server.Internal
         }
 
         /// <summary>
-        /// Whether the served variation defines a prompt: messages, or non-empty instructions. A
-        /// variation that defines neither (one with classifiers only), or whose instructions are empty,
-        /// leaves the code's prompt in place.
+        /// Whether the served variation defines a prompt: a non-empty messages list, or non-empty
+        /// instructions. A variation with no messages and empty or missing instructions (one with
+        /// classifiers only, for example) leaves the code's prompt in place; empty instructions with
+        /// messages runs the messages.
         /// </summary>
         internal static bool HasPrompt(AiConfig served) =>
             (served.Messages != null && served.Messages.Count > 0) || !string.IsNullOrEmpty(served.Instructions);
