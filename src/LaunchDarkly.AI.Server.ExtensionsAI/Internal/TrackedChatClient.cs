@@ -15,7 +15,10 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
     /// call (a tool loop inside the app's client is inside that one span), the duration, success or
     /// error and token events, and the tool calls the wrapped tools report while the call is in
     /// flight. A streaming call is tracked the same way, from the streamed updates; time to first
-    /// token is not recorded yet. Disposing it does not dispose the app's client.
+    /// token is not recorded yet. A call that throws, is cancelled, or whose stream the caller stops
+    /// reading before its end is a failed run (<c>error.type</c> is the exception's type name, or
+    /// <c>cancelled</c>), with the tokens it reported before it ended. Disposing it does not dispose
+    /// the app's client.
     /// </summary>
     internal sealed class TrackedChatClient : DelegatingChatClient
     {
@@ -95,6 +98,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
             var chat = run.StartChat(SpanPrompt(list, options), model);
             var updates = new List<ChatResponseUpdate>();
             var failed = false;
+            var completed = false;
 
             // An iterator body runs on its caller's execution context each time it resumes, so a run
             // set here would be gone after the first yield. The run is set around each call into the
@@ -114,9 +118,11 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
                     }
                     catch (Exception e)
                     {
+                        // The usage the stream reported before it failed was spent, and is tracked.
                         failed = true;
+                        var spent = StreamedUsage(updates);
                         run.FailChat(chat, e);
-                        run.Fail(e);
+                        run.Fail(e, spent);
                         throw;
                     }
                     finally
@@ -126,6 +132,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
 
                     if (!more)
                     {
+                        completed = true;
                         break;
                     }
 
@@ -146,12 +153,33 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
                     _current.Value = previous;
                 }
 
-                // A stream the app stops reading early still ran: it ends as a success with the
-                // usage reported so far.
-                if (!failed)
+                // A stream the app stops reading before its end (break, dispose, or a throw in its
+                // loop body) is a cancellation: an error, never a success, with the usage reported so far.
+                if (completed)
                 {
                     End(run, chat, updates.ToChatResponse(), model);
                 }
+                else if (!failed)
+                {
+                    var spent = StreamedUsage(updates);
+                    run.CancelChat(chat, spent, abandoned: true);
+                    run.Abandon(spent);
+                }
+            }
+        }
+
+        // The usage the streamed updates reported so far, or null when they reported none or cannot be read.
+        private static TokenUsage? StreamedUsage(List<ChatResponseUpdate> updates)
+        {
+            try
+            {
+                var usage = updates.ToChatResponse().Usage;
+                return usage == null ? null : ChatClientRunner.TurnUsage(usage);
+            }
+            catch (Exception e)
+            {
+                SdkLog.Logger.Debug("Could not read a stream's usage for tracking: {0}", e.Message);
+                return null;
             }
         }
 
@@ -272,7 +300,16 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
             }
             catch (Exception e)
             {
-                Telemetry.RecordToolError(span, e);
+                // A cancellation wins over tool_error: the span says the run was stopped.
+                if (RunFailure.IsCancellation(e))
+                {
+                    RunFailure.Record(span, e);
+                }
+                else
+                {
+                    Telemetry.RecordToolError(span, e);
+                }
+
                 throw;
             }
             finally

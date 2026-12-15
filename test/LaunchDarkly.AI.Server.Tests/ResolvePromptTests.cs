@@ -231,7 +231,7 @@ namespace LaunchDarkly.AI.Server.Tests
         }
 
         [Fact]
-        public async Task LinkedVariationOwnedByLaunchDarkly_WithClassifiersOnly_MapsToAnEmptyPrompt()
+        public async Task LinkedVariationOwnedByLaunchDarkly_WithClassifiersOnly_KeepsTheCodesPrompt()
         {
             var fake = Serve(j =>
             {
@@ -245,7 +245,8 @@ namespace LaunchDarkly.AI.Server.Tests
             await resolved.TrackAsync(_ => Call());
 
             Assert.Equal(ResolvedSource.Variation, resolved.Source);
-            Assert.Equal("", resolved.Prompt.Text);
+            Assert.Same(args.Prompt, resolved.Prompt);
+            Assert.Equal("test-model", resolved.Model);
             Assert.Single(fake.Events("$ld:ai:generation:success"));
             Assert.DoesNotContain(Logged(LogLevel.Warn), m => m.Contains("cannot run"));
         }
@@ -353,26 +354,49 @@ namespace LaunchDarkly.AI.Server.Tests
             Assert.Equal(2, code.Messages!.Count);
         }
 
-        [Fact]
-        public async Task AnotherVariationWithClassifiersOnly_MapsToAnEmptyPromptInTheCodesShape()
+        [Theory]
+        [InlineData("classifiers-only")]
+        [InlineData("empty-instructions")]
+        public async Task AnotherVariationWithNoPrompt_KeepsTheCodesPrompt_AndAppliesItsModel(string shape)
         {
             var fake = Serve(j =>
             {
-                j["_ldMeta"]!["variationKey"] = "classifier";
-                j.Remove("instructions");
-                j["classifiers"] = new JsonArray { new JsonObject { ["name"] = "c" } };
+                j["_ldMeta"]!["variationKey"] = "candidate";
+                j["model"] = new JsonObject
+                {
+                    ["name"] = "served-model",
+                    ["parameters"] = new JsonObject { ["temperature"] = 0.9 },
+                };
+                if (shape == "classifiers-only")
+                {
+                    j.Remove("instructions");
+                    j["classifiers"] = new JsonArray { new JsonObject { ["name"] = "c" } };
+                }
+                else
+                {
+                    j["instructions"] = "";
+                }
             });
+            var textArgs = Args();
+            var messageArgs = Args(new Prompt(new List<ConfigMessage>
+            {
+                new ConfigMessage(MessageRoles.System, CodeText),
+                new ConfigMessage(MessageRoles.User, "Hello {{name}}"),
+            }));
 
-            var text = await LdAi.ResolvePromptAsync(Args());
-            var messages = await LdAi.ResolvePromptAsync(Args(new Prompt(new List<ConfigMessage> { new ConfigMessage(MessageRoles.System, CodeText) })));
+            var text = await LdAi.ResolvePromptAsync(textArgs);
+            var messages = await LdAi.ResolvePromptAsync(messageArgs);
             await text.TrackAsync(_ => Call());
 
             Assert.Equal(ResolvedSource.Variation, text.Source);
-            Assert.Equal("classifier", text.VariationKey);
-            Assert.Equal("", text.Prompt.Text);
-            Assert.Equal("test-model", text.Model);
-            Assert.Empty(messages.Prompt.Messages!);
-            Assert.Single(fake.Events("$ld:ai:generation:success"));
+            Assert.Equal("candidate", text.VariationKey);
+            Assert.Same(textArgs.Prompt, text.Prompt);
+            Assert.Same(messageArgs.Prompt, messages.Prompt);
+            Assert.Equal("served-model", text.Model);
+            Assert.Equal("OpenAI", text.Provider);
+            Assert.Equal(0.9, text.Parameters["temperature"].GetDouble());
+            Assert.Equal(7, text.Parameters["seed"].GetInt32());
+            Assert.Equal("candidate", Assert.Single(fake.Events("$ld:ai:generation:success")).DataString("variationKey"));
             Assert.DoesNotContain(Logged(LogLevel.Warn), m => m.Contains("cannot run"));
         }
 
@@ -528,6 +552,73 @@ namespace LaunchDarkly.AI.Server.Tests
             Assert.Empty(spans.Open);
         }
 
+        [Fact]
+        public async Task AFailedCall_LabelsItsSpansWithTheErrorTypeAndStatus_AndSendsNoTokens()
+        {
+            var fake = Serve();
+            using var spans = new SpanRecorder();
+            var resolved = await LdAi.ResolvePromptAsync(Args());
+
+            await Assert.ThrowsAsync<RateLimitError>(() => resolved.TrackAsync<string>(_ => throw new RateLimitError()));
+
+            Assert.Equal(
+                new[] { "$ld:ai:duration:total", "$ld:ai:generation:error" },
+                AiEvents(fake).Select(e => e.Name).ToArray());
+            foreach (var span in new[] { spans.Root, spans.Single("chat code-model") })
+            {
+                Assert.Equal(System.Diagnostics.ActivityStatusCode.Error, span.Status);
+                Assert.Equal("RateLimitError", span.AttrString("error.type"));
+                Assert.Equal(429, span.Attr("http.response.status_code"));
+                Assert.Null(span.Attr("launchdarkly.run.cancelled"));
+            }
+        }
+
+        [Fact]
+        public async Task AFailedCall_ReadsTheStatusFromAnInnerException()
+        {
+            Serve();
+            using var spans = new SpanRecorder();
+            var resolved = await LdAi.ResolvePromptAsync(Args());
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                resolved.TrackAsync<string>(_ => throw new InvalidOperationException("wrapped", new RateLimitError())));
+
+            Assert.Equal("InvalidOperationException", spans.Root.AttrString("error.type"));
+            Assert.Equal(429, spans.Root.Attr("http.response.status_code"));
+        }
+
+        [Fact]
+        public async Task ACancelledCall_IsAFailedRun_MarkedCancelledOnEverySpan()
+        {
+            var fake = Serve();
+            using var spans = new SpanRecorder();
+            using var cancel = new System.Threading.CancellationTokenSource();
+            var resolved = await LdAi.ResolvePromptAsync(Args());
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => resolved.TrackAsync<string>(
+                token =>
+                {
+                    cancel.Cancel();
+                    token.ThrowIfCancellationRequested();
+                    return Call();
+                },
+                Describe,
+                cancellationToken: cancel.Token));
+
+            Assert.Single(fake.Events("$ld:ai:generation:error"));
+            Assert.Single(fake.Events("$ld:ai:duration:total"));
+            Assert.Empty(fake.Events("$ld:ai:generation:success"));
+            Assert.Empty(fake.Events("$ld:ai:tokens:total"));
+            foreach (var span in new[] { spans.Root, spans.Single("chat code-model") })
+            {
+                Assert.Equal(System.Diagnostics.ActivityStatusCode.Error, span.Status);
+                Assert.Equal("cancelled", span.AttrString("error.type"));
+                Assert.Equal(true, span.Attr("launchdarkly.run.cancelled"));
+            }
+
+            Assert.Empty(spans.Open);
+        }
+
         [Theory]
         [InlineData(Linked)]
         [InlineData("other-linked")]
@@ -641,5 +732,16 @@ namespace LaunchDarkly.AI.Server.Tests
             Assert.Equal(expected, flagValue!.StartsWith("{", StringComparison.Ordinal));
             Assert.NotNull(chat.Attr("gen_ai.usage.input_tokens"));
         }
+    }
+
+    /// <summary>A provider error that carries an HTTP status, as the OpenAI and Azure SDKs' errors do.</summary>
+    internal sealed class RateLimitError : Exception
+    {
+        public RateLimitError()
+            : base("rate limited")
+        {
+        }
+
+        public int Status => 429;
     }
 }

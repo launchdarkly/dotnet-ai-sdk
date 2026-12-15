@@ -108,6 +108,27 @@ namespace LaunchDarkly.AI.Server.Internal
 
             Track(client, DurationTotal, context, payload, duration.TotalMilliseconds);
             Track(client, GenerationSuccess, context, payload, 1);
+            TrackTokens(client, context, payload, usage);
+        }
+
+        /// <summary>
+        /// Tracks each token count above zero. A failed run calls it after its error and duration
+        /// events, for the usage it spent before it ended.
+        /// </summary>
+        /// <param name="client">The LaunchDarkly client.</param>
+        /// <param name="context">The evaluation context.</param>
+        /// <param name="data">The run's tracking data.</param>
+        /// <param name="usage">The normalized token counts.</param>
+        internal static void TrackTokens(ILdClient client, Context context, TrackData data, TokenUsage usage)
+        {
+            if (SafeEventData(data) is LdValue payload)
+            {
+                TrackTokens(client, context, payload, usage);
+            }
+        }
+
+        private static void TrackTokens(ILdClient client, Context context, LdValue payload, TokenUsage usage)
+        {
             if (usage.Total > 0)
             {
                 Track(client, TokensTotal, context, payload, usage.Total);

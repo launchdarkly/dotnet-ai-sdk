@@ -116,7 +116,8 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
         /// <summary>
         /// Resolves the app's own chat options and messages against their AI Config. When the linked
         /// variation is served, the app's content runs, tracked under it. When another variation is
-        /// served, its instructions, model id, parameters and tool selection are applied to a copy.
+        /// served, its instructions, model id, parameters and tool selection are applied to a copy; one
+        /// that defines no prompt (empty instructions, or classifiers only) keeps the app's prompt.
         /// When the config is off, missing, unreachable or invalid, or the variation cannot run on this
         /// client, the app's own objects come back and nothing is tracked.
         /// </summary>
@@ -213,18 +214,17 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
                 return null;
             }
 
-            var rendered = PromptShape.As(
-                new Prompt(""),
-                served,
-                Variables.WithContext(args.Variables, args.Context),
-                args.Key,
-                variationKey,
-                warn: true)?.Text;
-            if (rendered == null)
-            {
-                resolution.CannotRun("it has no instructions or messages");
-                return null;
-            }
+            // A variation that defines no prompt (empty instructions, or classifiers only) keeps the
+            // code's instructions and messages; its model, parameters and tools still apply.
+            var rendered = PromptShape.HasPrompt(served)
+                ? PromptShape.As(
+                    new Prompt(""),
+                    served,
+                    Variables.WithContext(args.Variables, args.Context),
+                    args.Key,
+                    variationKey,
+                    warn: true)?.Text
+                : null;
 
             var options = args.Options?.Clone() ?? new ChatOptions();
             options.ModelId = sentModel;
@@ -232,7 +232,11 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
             options.Tools = SelectTools(args.Options?.Tools, served, resolution, variationKey);
 
             var messages = args.Messages;
-            if (args.Options?.Instructions == null && codeSystem.Count > 0)
+            if (rendered == null)
+            {
+                // The code's prompt stays as it is.
+            }
+            else if (args.Options?.Instructions == null && codeSystem.Count > 0)
             {
                 // The rendered text takes the first system message's place; the others are dropped
                 // where they are, so every other message keeps its position.

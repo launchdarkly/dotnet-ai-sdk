@@ -259,6 +259,53 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             Assert.Equal("candidate", Assert.Single(fake.Events("$ld:ai:generation:success")).DataString("variationKey"));
         }
 
+        [Theory]
+        [InlineData("classifiers-only")]
+        [InlineData("empty-instructions")]
+        public async Task AnotherVariationWithNoPrompt_KeepsTheCodesPrompt_AndAppliesItsModelAndTools(string shape)
+        {
+            var fake = Serve(j =>
+            {
+                Candidate(j);
+                j["tools"] = new JsonObject { ["lookup"] = Fixtures.ToolJson("lookup") };
+                if (shape == "classifiers-only")
+                {
+                    j.Remove("instructions");
+                    j["classifiers"] = new JsonArray { new JsonObject { ["name"] = "c" } };
+                }
+                else
+                {
+                    j["instructions"] = "";
+                }
+            });
+            var options = CodeOptions(Lookup(), Other());
+            var systemMessages = new List<ChatMessage>
+            {
+                new ChatMessage(ChatRole.User, "first"),
+                new ChatMessage(ChatRole.System, CodeText),
+                new ChatMessage(ChatRole.User, "second"),
+            };
+            var noInstructions = CodeOptions();
+            noInstructions.Instructions = null;
+
+            var resolved = await ChatClientResolver.ResolveChatOptionsAsync(Args(options, UserMessages()));
+            var fromMessages = await ChatClientResolver.ResolveChatOptionsAsync(Args(noInstructions, systemMessages));
+            await resolved.ChatClient.GetResponseAsync(resolved.Messages!, resolved.Options);
+
+            Assert.Equal(ResolvedSource.Variation, resolved.Source);
+            Assert.Equal("candidate", resolved.VariationKey);
+            Assert.Equal(CodeText, resolved.Options!.Instructions);
+            Assert.Equal("served-model", resolved.Options.ModelId);
+            Assert.Equal(0.9f, resolved.Options.Temperature);
+            Assert.Equal(new[] { "lookup" }, resolved.Options.Tools!.Select(t => t.Name).ToArray());
+            Assert.Same(systemMessages, fromMessages.Messages);
+            Assert.Null(fromMessages.Options!.Instructions);
+            Assert.Equal("served-model", fromMessages.Options.ModelId);
+            Assert.Equal(CodeText, _chat.LastRequest.Options!.Instructions);
+            Assert.Equal("candidate", Assert.Single(fake.Events("$ld:ai:generation:success")).DataString("variationKey"));
+            Assert.DoesNotContain(Logged(LogLevel.Warn), m => m.Contains("cannot run"));
+        }
+
         [Fact]
         public async Task AnotherVariation_ReplacesTheCodesSystemMessagesInACopyOfTheList()
         {
@@ -581,7 +628,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
         }
 
         [Fact]
-        public async Task ACancelledTool_HasNoErrorType()
+        public async Task ACancelledTool_IsMarkedCancelled_NotToolError()
         {
             Serve(j => j["tools"] = new JsonObject { ["lookup"] = Fixtures.ToolJson("lookup") });
             var cancelled = AIFunctionFactory.Create(string (string q) => throw new OperationCanceledException("cancelled"), "lookup");
@@ -601,7 +648,40 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             var span = spans.Single("execute_tool lookup");
             Assert.Equal(System.Diagnostics.ActivityStatusCode.Error, span.Status);
             Assert.Equal(typeof(OperationCanceledException).FullName, span.Event("exception")!.Value.EventAttr("exception.type"));
-            Assert.Null(span.Attr("error.type"));
+            Assert.Equal("cancelled", span.AttrString("error.type"));
+            Assert.Equal(true, span.Attr("launchdarkly.run.cancelled"));
+        }
+
+        [Fact]
+        public async Task ACancelledCall_IsAFailedRun_MarkedCancelledOnEverySpanItEnds()
+        {
+            var fake = Serve(j => j["tools"] = new JsonObject { ["lookup"] = Fixtures.ToolJson("lookup") });
+            using var cancel = new System.Threading.CancellationTokenSource();
+            var tool = AIFunctionFactory.Create(
+                string (string q) =>
+                {
+                    cancel.Cancel();
+                    cancel.Token.ThrowIfCancellationRequested();
+                    return q;
+                },
+                "lookup");
+            _chat.ThenToolCall("lookup", new Dictionary<string, object?> { ["q"] = "a" }).ThenText("done");
+            using var spans = new SpanRecorder();
+            var resolved = await ResolveWithToolLoopAsync(CodeOptions(tool));
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => resolved.ChatClient.GetResponseAsync("go", resolved.Options, cancel.Token));
+
+            Assert.Single(fake.Events("$ld:ai:generation:error"));
+            Assert.Single(fake.Events("$ld:ai:duration:total"));
+            Assert.Empty(fake.Events("$ld:ai:generation:success"));
+            foreach (var span in new[] { spans.Root, Assert.Single(spans.Named("chat ")), spans.Single("execute_tool lookup") })
+            {
+                Assert.Equal(System.Diagnostics.ActivityStatusCode.Error, span.Status);
+                Assert.Equal("cancelled", span.AttrString("error.type"));
+                Assert.Equal(true, span.Attr("launchdarkly.run.cancelled"));
+            }
+
+            Assert.Empty(spans.Open);
         }
 
         [Fact]
@@ -736,6 +816,88 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             Assert.Empty(spans.Open);
         }
 
+        [Fact]
+        public async Task AFailedCall_LabelsItsSpansWithTheErrorTypeAndStatus()
+        {
+            Serve();
+            _chat.ThenThrow(new RateLimitError());
+            using var spans = new SpanRecorder();
+            var resolved = await ChatClientResolver.ResolveChatOptionsAsync(Args(CodeOptions()));
+
+            await Assert.ThrowsAsync<RateLimitError>(() => resolved.ChatClient.GetResponseAsync("hi", resolved.Options));
+
+            foreach (var span in new[] { spans.Root, spans.Single("chat code-model") })
+            {
+                Assert.Equal("RateLimitError", span.AttrString("error.type"));
+                Assert.Equal(429, span.Attr("http.response.status_code"));
+            }
+        }
+
+        [Fact]
+        public async Task AStreamThatFailsAfterReportingUsage_TracksTheSpentTokens()
+        {
+            var fake = Serve();
+            using var spans = new SpanRecorder();
+            var resolved = await ChatClientResolver.ResolveChatOptionsAsync(new ResolveChatOptionsArgs
+            {
+                Key = Fixtures.ConfigKey,
+                Context = Fixtures.UserContext,
+                LinkedVariation = "v1",
+                ChatClient = new UsageThenThrowChatClient(new RateLimitError()),
+                Options = CodeOptions(),
+            });
+
+            await Assert.ThrowsAsync<RateLimitError>(async () =>
+            {
+                await foreach (var update in resolved.ChatClient.GetStreamingResponseAsync("hi", resolved.Options))
+                {
+                }
+            });
+
+            Assert.Equal(
+                new[] { "$ld:ai:duration:total", "$ld:ai:generation:error", "$ld:ai:tokens:total", "$ld:ai:tokens:input", "$ld:ai:tokens:output" },
+                AiEvents(fake).Select(e => e.Name).ToArray());
+            Assert.Equal(5.0, fake.Events("$ld:ai:tokens:total").Single().Metric);
+            Assert.Equal(2L, spans.Root.Attr("gen_ai.usage.input_tokens"));
+            Assert.Equal("RateLimitError", spans.Root.AttrString("error.type"));
+            Assert.Equal(429, spans.Root.Attr("http.response.status_code"));
+            Assert.Empty(spans.Open);
+        }
+
+        [Fact]
+        public async Task AStreamTheAppStopsReading_IsCancelledAndAbandoned_NeverASuccess()
+        {
+            var fake = Serve();
+            using var spans = new SpanRecorder();
+            var resolved = await ChatClientResolver.ResolveChatOptionsAsync(new ResolveChatOptionsArgs
+            {
+                Key = Fixtures.ConfigKey,
+                Context = Fixtures.UserContext,
+                LinkedVariation = "v1",
+                ChatClient = new UsageThenThrowChatClient(null),
+                Options = CodeOptions(),
+            });
+
+            await foreach (var update in resolved.ChatClient.GetStreamingResponseAsync("hi", resolved.Options))
+            {
+                break;
+            }
+
+            Assert.Single(fake.Events("$ld:ai:generation:error"));
+            Assert.Single(fake.Events("$ld:ai:duration:total"));
+            Assert.Empty(fake.Events("$ld:ai:generation:success"));
+            Assert.Equal(5.0, Assert.Single(fake.Events("$ld:ai:tokens:total")).Metric);
+            foreach (var span in new[] { spans.Root, spans.Single("chat code-model") })
+            {
+                Assert.Equal(System.Diagnostics.ActivityStatusCode.Error, span.Status);
+                Assert.Equal("cancelled", span.AttrString("error.type"));
+                Assert.Equal(true, span.Attr("launchdarkly.run.cancelled"));
+                Assert.Equal(true, span.Attr("launchdarkly.stream.abandoned"));
+            }
+
+            Assert.Empty(spans.Open);
+        }
+
         [Theory]
         [InlineData("v1")]
         [InlineData("other-linked")]
@@ -794,6 +956,59 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             var chat = spans.Single("chat code-model");
             Assert.Equal(expected, chat.Attr("gen_ai.prompt.0.content") != null);
             Assert.Equal(expected, chat.Attr("gen_ai.completion.0.content") != null);
+        }
+    }
+
+    /// <summary>A provider error that carries an HTTP status, as the OpenAI and Azure SDKs' errors do.</summary>
+    internal sealed class RateLimitError : Exception
+    {
+        public RateLimitError()
+            : base("rate limited")
+        {
+        }
+
+        public int Status => 429;
+    }
+
+    /// <summary>
+    /// Streams one update carrying usage (2 in, 3 out), then throws <c>error</c>, or, with no error,
+    /// streams a second text update.
+    /// </summary>
+    internal sealed class UsageThenThrowChatClient : IChatClient
+    {
+        private readonly Exception? _error;
+
+        public UsageThenThrowChatClient(Exception? error)
+        {
+            _error = error;
+        }
+
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, System.Threading.CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            yield return new ChatResponseUpdate(ChatRole.Assistant, new List<AIContent>
+            {
+                new TextContent("partial"),
+                new UsageContent(new UsageDetails { InputTokenCount = 2, OutputTokenCount = 3, TotalTokenCount = 5 }),
+            });
+            if (_error != null)
+            {
+                throw _error;
+            }
+
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "rest");
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
         }
     }
 }

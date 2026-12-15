@@ -390,6 +390,14 @@ namespace LaunchDarkly.AI.Server.Internal
                 : new Prompt(new List<ConfigMessage> { new ConfigMessage(MessageRoles.System, instructions) });
         }
 
+        /// <summary>
+        /// Whether the served variation defines a prompt: messages, or non-empty instructions. A
+        /// variation that defines neither (one with classifiers only), or whose instructions are empty,
+        /// leaves the code's prompt in place.
+        /// </summary>
+        internal static bool HasPrompt(AiConfig served) =>
+            (served.Messages != null && served.Messages.Count > 0) || !string.IsNullOrEmpty(served.Instructions);
+
         /// <summary>The system messages' content, joined with a newline.</summary>
         internal static string SystemText(IEnumerable<ConfigMessage> messages) =>
             string.Join("\n", messages.Where(m => m.Role == MessageRoles.System).Select(m => m.Content));
@@ -571,7 +579,39 @@ namespace LaunchDarkly.AI.Server.Internal
 
             try
             {
-                Telemetry.RecordError(chat, error);
+                RunFailure.Record(chat, error);
+            }
+            finally
+            {
+                chat.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Ends a <c>chat</c> span that a cancellation ended without an exception, such as a stream the
+        /// caller stopped reading: ERROR, <c>error.type</c> <c>cancelled</c> and
+        /// <c>launchdarkly.run.cancelled</c>.
+        /// </summary>
+        internal void CancelChat(Activity? chat, TokenUsage? usage, bool abandoned)
+        {
+            if (chat == null)
+            {
+                return;
+            }
+
+            try
+            {
+                var normalized = Normalize(usage);
+                if (normalized != null)
+                {
+                    Telemetry.SetUsage(chat, normalized);
+                }
+
+                RunFailure.RecordCancelled(chat, abandoned);
+            }
+            catch (Exception e)
+            {
+                SdkLog.Logger.Debug("Could not end a chat span: {0}", e.Message);
             }
             finally
             {
@@ -608,8 +648,24 @@ namespace LaunchDarkly.AI.Server.Internal
             }
         }
 
-        /// <summary>Ends the run as a failure: duration and error.</summary>
-        internal void Fail(Exception error)
+        /// <summary>
+        /// Ends the run as a failure: the error and duration events, then the token counts above zero
+        /// for the usage it spent before it ended. The root carries that usage, ERROR, <c>error.type</c>
+        /// (<c>cancelled</c> for a cancellation, with <c>launchdarkly.run.cancelled</c>) and
+        /// <c>http.response.status_code</c> when the error has one. Never sends a success.
+        /// </summary>
+        /// <param name="error">The failure.</param>
+        /// <param name="spent">The usage spent before the failure, or <see langword="null"/>.</param>
+        internal void Fail(Exception error, TokenUsage? spent = null) => End(error, spent, abandoned: false);
+
+        /// <summary>
+        /// Ends the run as cancelled with no exception, for a stream the caller stopped reading before
+        /// its end: as <see cref="Fail"/>, with <c>launchdarkly.stream.abandoned</c> on the root.
+        /// </summary>
+        /// <param name="spent">The usage the stream reported before it was abandoned.</param>
+        internal void Abandon(TokenUsage? spent) => End(null, spent, abandoned: true);
+
+        private void End(Exception? error, TokenUsage? spent, bool abandoned)
         {
             if (Interlocked.Exchange(ref _ended, 1) != 0)
             {
@@ -618,9 +674,24 @@ namespace LaunchDarkly.AI.Server.Internal
 
             try
             {
-                Telemetry.RecordError(Root, error);
+                var normalized = Normalize(spent);
+                if (normalized != null)
+                {
+                    Telemetry.SetUsage(Root, normalized);
+                }
+
+                if (error != null)
+                {
+                    RunFailure.Record(Root, error);
+                }
+                else
+                {
+                    RunFailure.RecordCancelled(Root, abandoned);
+                }
+
                 Root?.Dispose();
                 InvokeTracking.TrackError(_resolution.Client!, _resolution.Context, Data, _stopwatch.Elapsed);
+                InvokeTracking.TrackTokens(_resolution.Client!, _resolution.Context, Data, normalized ?? new TokenUsage());
             }
             catch (Exception e)
             {
@@ -631,5 +702,116 @@ namespace LaunchDarkly.AI.Server.Internal
         // A total of zero is taken as input plus output, so a caller that set only those still tracks it.
         private static TokenUsage? Normalize(TokenUsage? usage) =>
             usage == null ? null : usage.Total == 0 ? usage with { Total = usage.Input + usage.Output } : usage;
+    }
+    /// <summary>
+    /// How a failed or cancelled code-defined run labels the spans it ends: ERROR, the exception
+    /// event, <c>error.type</c> (the exception's type name, or <c>cancelled</c> for a cancellation, with
+    /// <c>launchdarkly.run.cancelled</c>) and <c>http.response.status_code</c> when the error has one.
+    /// </summary>
+    internal static class RunFailure
+    {
+        /// <summary>The <c>error.type</c> of a span a cancellation ended.</summary>
+        internal const string CancelledType = "cancelled";
+
+        /// <summary>Whether <paramref name="error"/> is a cancellation: an <see cref="OperationCanceledException"/>.</summary>
+        internal static bool IsCancellation(Exception error) => error is OperationCanceledException;
+
+        /// <summary>Records <paramref name="error"/> on a span the failure ends. Never throws.</summary>
+        internal static void Record(Activity? activity, Exception error)
+        {
+            if (activity == null)
+            {
+                return;
+            }
+
+            Telemetry.RecordError(activity, error);
+            try
+            {
+                if (IsCancellation(error))
+                {
+                    activity.SetTag("error.type", CancelledType);
+                    activity.SetTag("launchdarkly.run.cancelled", true);
+                }
+                else
+                {
+                    activity.SetTag("error.type", error.GetType().Name);
+                }
+
+                if (StatusCode(error) is int status)
+                {
+                    activity.SetTag("http.response.status_code", status);
+                }
+            }
+            catch (Exception e)
+            {
+                SdkLog.Logger.Debug("Could not label a failed span: {0}", e.Message);
+            }
+        }
+
+        /// <summary>
+        /// Marks a span that a cancellation ended without an exception. Never throws.
+        /// </summary>
+        /// <param name="activity">The span.</param>
+        /// <param name="abandoned">Whether the caller stopped reading a stream, which adds <c>launchdarkly.stream.abandoned</c>.</param>
+        internal static void RecordCancelled(Activity? activity, bool abandoned)
+        {
+            if (activity == null)
+            {
+                return;
+            }
+
+            try
+            {
+                activity.SetStatus(ActivityStatusCode.Error, abandoned ? "The stream was abandoned." : "The run was cancelled.");
+                activity.SetTag("error.type", CancelledType);
+                activity.SetTag("launchdarkly.run.cancelled", true);
+                if (abandoned)
+                {
+                    activity.SetTag("launchdarkly.stream.abandoned", true);
+                }
+            }
+            catch (Exception e)
+            {
+                SdkLog.Logger.Debug("Could not label a cancelled span: {0}", e.Message);
+            }
+        }
+
+        /// <summary>
+        /// The HTTP status of <paramref name="error"/> or an exception inside it, or <see langword="null"/>:
+        /// a public <c>StatusCode</c> or <c>Status</c> property holding an <see cref="int"/> or an
+        /// <see cref="System.Net.HttpStatusCode"/>, as on <see cref="System.Net.Http.HttpRequestException"/> (.NET 5
+        /// and later), the OpenAI SDK's <c>ClientResultException</c> and Azure's <c>RequestFailedException</c>.
+        /// The core package references no provider SDK, so the property is read by name.
+        /// </summary>
+        internal static int? StatusCode(Exception error)
+        {
+            var current = error;
+            for (var depth = 0; current != null && depth < 4; depth++, current = current.InnerException)
+            {
+                foreach (var name in new[] { "StatusCode", "Status" })
+                {
+                    try
+                    {
+                        var value = current.GetType().GetProperty(name)?.GetValue(current);
+                        int? status = value switch
+                        {
+                            int i => i,
+                            System.Net.HttpStatusCode code => (int)code,
+                            _ => null,
+                        };
+                        if (status is int s && s >= 100 && s <= 599)
+                        {
+                            return s;
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // A property that throws has no status to give.
+                    }
+                }
+            }
+
+            return null;
+        }
     }
 }

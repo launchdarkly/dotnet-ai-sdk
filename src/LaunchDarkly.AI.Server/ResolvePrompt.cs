@@ -154,7 +154,8 @@ namespace LaunchDarkly.AI.Server
 
         /// <summary>
         /// The prompt to send, in the same shape as the code's: the code's own prompt on the linked and
-        /// fallback rows, the served variation's otherwise.
+        /// fallback rows, the served variation's otherwise. A served variation that defines no prompt
+        /// (empty instructions, or classifiers only) leaves the code's prompt here.
         /// </summary>
         public Prompt Prompt { get; }
 
@@ -181,9 +182,17 @@ namespace LaunchDarkly.AI.Server
         /// under one run ID. On the fallback row it runs the call and records nothing.
         /// </summary>
         /// <remarks>
+        /// A call that throws ends the run at once as a failure: the error and duration events, never a
+        /// success, and spans marked ERROR with <c>error.type</c> (the exception's type name) and
+        /// <c>http.response.status_code</c> when the exception carries one. An
+        /// <see cref="OperationCanceledException"/> is a cancellation: <c>error.type</c> <c>cancelled</c>
+        /// and <c>launchdarkly.run.cancelled</c> on the root and the <c>chat</c> span. The exception is
+        /// rethrown unchanged.
+        /// <para>
         /// The core package knows no provider's response type, so token counts come only from
         /// <paramref name="describe"/>. Without it a run tracks its duration and success but no tokens,
         /// and its <c>chat</c> span records no completion; this is logged once per config key at debug.
+        /// </para>
         /// </remarks>
         /// <typeparam name="T">The provider's response type.</typeparam>
         /// <param name="call">The provider call. It is given <paramref name="cancellationToken"/>.</param>
@@ -301,16 +310,17 @@ namespace LaunchDarkly.AI.Server
                     return Code(resolution);
                 }
 
-                var rendered = PromptShape.As(
-                    args.Prompt,
-                    served,
-                    Variables.WithContext(args.Variables, args.Context),
-                    args.Key,
-                    meta.VariationKey ?? "",
-                    warn: true);
-                // A variation with neither (one with classifiers only) maps to an empty prompt in the
-                // code's shape, as in the other SDKs: the served variation always maps.
-                rendered ??= args.Prompt.Text != null ? new Prompt("") : new Prompt(Array.Empty<ConfigMessage>());
+                // A variation that defines no prompt (empty instructions, or classifiers only) keeps
+                // the code's prompt; its model and parameters still apply.
+                var rendered = PromptShape.HasPrompt(served)
+                    ? PromptShape.As(
+                        args.Prompt,
+                        served,
+                        Variables.WithContext(args.Variables, args.Context),
+                        args.Key,
+                        meta.VariationKey ?? "",
+                        warn: true) ?? args.Prompt
+                    : args.Prompt;
 
                 var parameters = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
                 foreach (var entry in codeParameters)
