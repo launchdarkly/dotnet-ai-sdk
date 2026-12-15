@@ -400,6 +400,33 @@ namespace LaunchDarkly.AI.Server.Tests
             Assert.DoesNotContain(Logged(LogLevel.Warn), m => m.Contains("cannot run"));
         }
 
+        [Fact]
+        public async Task AnotherVariationWithEmptyInstructionsButMessages_RunsItsMessages()
+        {
+            Serve(j =>
+            {
+                j["_ldMeta"]!["variationKey"] = "candidate";
+                j["instructions"] = "";
+                j["messages"] = new JsonArray
+                {
+                    new JsonObject { ["role"] = "system", ["content"] = "Served for {{name}}." },
+                    new JsonObject { ["role"] = "user", ["content"] = "Served turn." },
+                };
+            });
+            var variables = new Dictionary<string, object?> { ["name"] = "Ada" };
+
+            var text = await LdAi.ResolvePromptAsync(Args(variables: variables));
+            var messages = await LdAi.ResolvePromptAsync(Args(
+                new Prompt(new List<ConfigMessage> { new ConfigMessage(MessageRoles.System, CodeText) }),
+                variables: variables));
+
+            Assert.Equal(ResolvedSource.Variation, text.Source);
+            Assert.Equal("Served for Ada.", text.Prompt.Text);
+            Assert.Equal(
+                new[] { (MessageRoles.System, "Served for Ada."), (MessageRoles.User, "Served turn.") },
+                messages.Prompt.Messages!.Select(m => (m.Role, m.Content)).ToArray());
+        }
+
         // ---- Fallback rows ----
 
         public static TheoryData<string, LogLevel> FallbackRows() => new TheoryData<string, LogLevel>

@@ -307,6 +307,28 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
         }
 
         [Fact]
+        public async Task AnotherVariationWithEmptyInstructionsButMessages_RunsItsMessages()
+        {
+            Serve(j =>
+            {
+                Candidate(j);
+                j["instructions"] = "";
+                j["messages"] = new JsonArray
+                {
+                    new JsonObject { ["role"] = "system", ["content"] = "Served for {{name}}." },
+                };
+            });
+
+            var resolved = await ChatClientResolver.ResolveChatOptionsAsync(Args(CodeOptions(), UserMessages()));
+            await resolved.ChatClient.GetResponseAsync(resolved.Messages!, resolved.Options);
+
+            Assert.Equal(ResolvedSource.Variation, resolved.Source);
+            Assert.Equal("Served for Ada.", resolved.Options!.Instructions);
+            Assert.Equal("served-model", resolved.Options.ModelId);
+            Assert.Equal("Served for Ada.", _chat.LastRequest.Options!.Instructions);
+        }
+
+        [Fact]
         public async Task AnotherVariation_ReplacesTheCodesSystemMessagesInACopyOfTheList()
         {
             Serve(Candidate);

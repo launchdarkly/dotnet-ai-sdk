@@ -117,7 +117,8 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
         /// Resolves the app's own chat options and messages against their AI Config. When the linked
         /// variation is served, the app's content runs, tracked under it. When another variation is
         /// served, its instructions, model id, parameters and tool selection are applied to a copy; one
-        /// that defines no prompt (empty instructions, or classifiers only) keeps the app's prompt.
+        /// that defines no prompt (no messages, and empty or missing instructions, as with classifiers
+        /// only) keeps the app's prompt.
         /// When the config is off, missing, unreachable or invalid, or the variation cannot run on this
         /// client, the app's own objects come back and nothing is tracked.
         /// </summary>
@@ -214,8 +215,9 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI
                 return null;
             }
 
-            // A variation that defines no prompt (empty instructions, or classifiers only) keeps the
-            // code's instructions and messages; its model, parameters and tools still apply.
+            // A variation that defines no prompt (no messages, and empty or missing instructions, as
+            // with classifiers only) keeps the code's instructions and messages; its model, parameters
+            // and tools still apply. Empty instructions with messages runs the messages.
             var rendered = PromptShape.HasPrompt(served)
                 ? PromptShape.As(
                     new Prompt(""),

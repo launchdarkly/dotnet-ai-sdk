@@ -155,7 +155,8 @@ namespace LaunchDarkly.AI.Server
         /// <summary>
         /// The prompt to send, in the same shape as the code's: the code's own prompt on the linked and
         /// fallback rows, the served variation's otherwise. A served variation that defines no prompt
-        /// (empty instructions, or classifiers only) leaves the code's prompt here.
+        /// (no messages, and empty or missing instructions, as with classifiers only) leaves the code's
+        /// prompt here.
         /// </summary>
         public Prompt Prompt { get; }
 
@@ -310,8 +311,9 @@ namespace LaunchDarkly.AI.Server
                     return Code(resolution);
                 }
 
-                // A variation that defines no prompt (empty instructions, or classifiers only) keeps
-                // the code's prompt; its model and parameters still apply.
+                // A variation that defines no prompt (no messages, and empty or missing instructions, as
+                // with classifiers only) keeps the code's prompt; its model and parameters still apply.
+                // Empty instructions with messages runs the messages.
                 var rendered = PromptShape.HasPrompt(served)
                     ? PromptShape.As(
                         args.Prompt,
