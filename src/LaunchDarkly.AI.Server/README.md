@@ -209,7 +209,7 @@ All public types are in the `LaunchDarkly.AI.Server` namespace. The XML document
 | `Usage` | `TokenUsage` | `Input`, `Output`, `Total` and, when the provider reports cache tokens, `InputDetails`. |
 | `TrackData` | `TrackData` | The config key, variation key, version, model and provider names and the run ID that the events and spans carry. |
 
-It throws `AiConfigNotFoundException` when the flag has no variation for the context (the key does not exist, or evaluation fell back to the default), `AiConfigDisabledException` when the variation is not enabled, `NoHandlerException` when no handler serves it, and `LdAiException` for an invalid variation. A handler's own exception is tracked as an error and rethrown. Every SDK exception derives from `LdAiException`.
+It throws `AiConfigNotFoundException` when the flag has no variation for the context (the key does not exist, or evaluation fell back to the default), `AiConfigDisabledException` when the variation is not enabled, `NoHandlerException` when no handler serves it, and `LdAiException` for an invalid variation. A handler's own exception is tracked as an error and rethrown unchanged, and so is a cancellation: an `OperationCanceledException` sends `$ld:ai:generation:error` and `$ld:ai:duration:total` once each and never a success. A failed or cancelled run then sends the token events for the usage the handler spent before it ended (the `IChatClient` handler reports the turns that finished), skipping counts of zero. Every SDK exception derives from `LdAiException`.
 
 **`InitOptions`**: `SdkKey`, `BaseUri`, `StreamUri`, `EventsUri`, `StartWaitTime` (default 10 seconds).
 

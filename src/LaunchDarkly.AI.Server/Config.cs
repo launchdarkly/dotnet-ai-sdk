@@ -105,11 +105,13 @@ namespace LaunchDarkly.AI.Server
             var scoped = ToolRouting.Scope(config.Tools, ResolveTools());
             var tools = ToolRouting.Wrap(scoped, toolKey => InvokeTracking.TrackToolCall(client, context, trackData, toolKey));
 
+            var spent = new SpentUsage();
             var handlerVariables = Variables.WithContext(
                 variables,
                 context,
                 trackData,
-                handler.EffectiveCaptureContent ? ConfigParser.ToJsonElement(value) : null);
+                handler.EffectiveCaptureContent ? ConfigParser.ToJsonElement(value) : null,
+                spent);
 
             var request = new HandlerRequest(config)
             {
@@ -127,7 +129,11 @@ namespace LaunchDarkly.AI.Server
             }
             catch
             {
+                // A failed or cancelled run (an OperationCanceledException is both) sends its error
+                // and duration, then the tokens it spent before it ended, and never a success. The
+                // handler's exception, cancellation included, reaches the caller unchanged.
                 InvokeTracking.TrackError(client, context, trackData, stopwatch.Elapsed);
+                InvokeTracking.TrackTokens(client, context, trackData, SpentTokens(spent));
                 throw;
             }
 
@@ -141,6 +147,21 @@ namespace LaunchDarkly.AI.Server
                 Usage = usage,
                 TrackData = trackData,
             };
+        }
+
+        // The tokens a failed handler reported spending. A sink that cannot be parsed counts as none:
+        // tracking never replaces the handler's own exception.
+        private static TokenUsage SpentTokens(SpentUsage spent)
+        {
+            try
+            {
+                return UsageParser.Parse(spent.Raw);
+            }
+            catch (Exception e)
+            {
+                SdkLog.Logger.Debug("Could not read a failed run's spent usage: {0}", e.Message);
+                return new TokenUsage();
+            }
         }
 
         /// <summary>

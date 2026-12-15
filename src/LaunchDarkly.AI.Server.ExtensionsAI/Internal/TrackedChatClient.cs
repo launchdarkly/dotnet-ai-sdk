@@ -301,15 +301,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
             catch (Exception e)
             {
                 // A cancellation wins over tool_error: the span says the run was stopped.
-                if (RunFailure.IsCancellation(e))
-                {
-                    RunFailure.Record(span, e);
-                }
-                else
-                {
-                    Telemetry.RecordToolError(span, e);
-                }
-
+                Telemetry.RecordToolError(span, e);
                 throw;
             }
             finally
