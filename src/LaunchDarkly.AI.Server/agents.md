@@ -40,6 +40,8 @@ The architectural contract of the core package, for contributors and coding agen
 | `Internal/StructuredOutput.cs` | Parses a handler's output as JSON when the config sets an output format. |
 | `Internal/TaskExtensions.cs` | Waits on a shared task with a caller's own cancellation token. |
 | `Internal/Telemetry.cs` | The `LaunchDarkly.AI.Server` activity source and the span helpers every handler uses. |
+| `Internal/RunFailure.cs` | How a failed or cancelled run labels the spans it ends (`error.type`, `launchdarkly.run.cancelled`, `http.response.status_code`), shared by handler and code-defined runs. |
+| `Internal/SpentUsage.cs` | The sink a handler reports the usage it spent before a failure to. |
 | `Internal/Template.cs` | Renders `{{name}}` and `{{a.b}}` placeholders. |
 | `Internal/TestHooks.cs` | Test-only seams, reachable through `InternalsVisibleTo`. |
 | `Internal/UsageParser.cs` | Normalizes a handler's raw token counts into `TokenUsage`. |
@@ -86,8 +88,8 @@ LdAiException        AiConfigNotFoundException  AiConfigDisabledException
 4. Select the handler from the local handlers, then the registry's, by `provider.name` and the normalized mode.
 5. Create the `TrackData` with a new run ID and the environment ID, when known. The environment ID is internal: the span helpers write it as `launchdarkly.environment.id` and `feature_flag.set.id`, and it is not sent with the events.
 6. Scope the tools to the ones the variation attaches (local tools win over the registry's), and wrap each to track its call. A `NativeTool` becomes a tracking stub.
-7. Build the handler's variables: the caller's, plus `ldContext` and the tracking entries the span helpers read.
-8. Run the handler. Its exception is tracked as an error and rethrown. Otherwise track the duration, success and normalized usage, and return the response, parsed as JSON when the variation sets `outputFormat`.
+7. Build the handler's variables: the caller's, plus `ldContext`, the tracking entries the span helpers read, and a new spent-usage sink (`Internal/SpentUsage.cs`) under `__ldSpentUsage`, which replaces any caller value there.
+8. Run the handler. Its exception, an `OperationCanceledException` included, is tracked as an error (`$ld:ai:duration:total` and `$ld:ai:generation:error` once each, never a success), then the token counts above zero for the usage the handler reported to the sink, and rethrown unchanged. Otherwise track the duration, success and normalized usage, and return the response, parsed as JSON when the variation sets `outputFormat`.
 
 **Code-defined prompts** (`ResolvePrompt.cs`, `Internal/CodeDefined.cs`). The app keeps its prompt in code and runs its provider itself; the code's values are the default and LaunchDarkly decides per request. Every resolve form (this one, and `ChatClientResolver` in `LaunchDarkly.AI.Server.ExtensionsAI`) goes through `CodeResolver`:
 

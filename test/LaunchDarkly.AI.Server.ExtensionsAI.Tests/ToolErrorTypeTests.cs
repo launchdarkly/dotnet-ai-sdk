@@ -8,8 +8,9 @@ using Xunit;
 namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
 {
     /// <summary>
-    /// A tool span that ends in error carries <c>error.type</c> <c>tool_error</c> and no result;
-    /// a tool span that ends OK, or one ended by cancellation, carries no <c>error.type</c>.
+    /// A tool span that ends in error carries <c>error.type</c> <c>tool_error</c> and no result; a
+    /// tool span that ends OK carries no <c>error.type</c>, and one ended by cancellation carries
+    /// <c>cancelled</c> instead of <c>tool_error</c>.
     /// </summary>
     public sealed class ToolErrorTypeTests : HandlerHarness, IDisposable
     {
@@ -52,12 +53,12 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
                 tools: new Dictionary<string, ToolHandler> { ["bad"] = failing }));
 
             Assert.Equal("tool_error", _spans.Single("execute_tool bad").AttrString("error.type"));
-            Assert.Null(_spans.Root.Attr("error.type"));
+            Assert.Equal(nameof(InvalidOperationException), _spans.Root.AttrString("error.type"));
             Assert.All(_spans.Named("chat "), s => Assert.Null(s.Attr("error.type")));
         }
 
         [Fact]
-        public async Task CancelledToolSpanHasNoErrorType()
+        public async Task CancelledToolSpanIsCancelledNotAToolError()
         {
             Chat.ThenToolCall("slow").ThenText("never");
             var cancelled = new FunctionTool((_, _) => throw new OperationCanceledException("cancelled"));
@@ -69,7 +70,8 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Tests
             var span = _spans.Single("execute_tool slow");
             Assert.Equal(ActivityStatusCode.Error, span.Status);
             Assert.NotNull(span.Event("exception"));
-            Assert.Null(span.Attr("error.type"));
+            Assert.Equal("cancelled", span.AttrString("error.type"));
+            Assert.Equal(true, span.Attr("launchdarkly.run.cancelled"));
         }
     }
 }

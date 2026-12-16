@@ -46,8 +46,8 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
             Telemetry.SetConfigAttributes(root, variables, captureContent);
 
             // The run's totals. The root writes them only when a turn reported usage: zeros there
-            // would claim the run cost nothing. On a failure they are written before the error, so
-            // the spend of the turns that did finish is kept.
+            // would claim the run cost nothing. On a failure or cancellation they are written before
+            // the error, so the spend of the turns that did finish is kept.
             var usage = new RunUsage();
             try
             {
@@ -72,7 +72,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
                     }
                     catch (Exception e)
                     {
-                        Telemetry.RecordError(chat, e);
+                        RunFailure.Record(chat, e);
                         throw;
                     }
 
@@ -110,8 +110,15 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
             }
             catch (Exception e)
             {
+                // The turns that finished before the failure or cancellation still cost tokens: the
+                // root carries them, and InvokeAsync tracks them through the spent-usage sink.
                 usage.WriteTo(root);
-                Telemetry.RecordError(root, e);
+                if (usage.Reported)
+                {
+                    SpentUsage.Report(variables, usage.Raw());
+                }
+
+                RunFailure.Record(root, e);
                 throw;
             }
         }
@@ -180,6 +187,9 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
             private long _output;
             private bool _reported;
             private bool _cacheReported;
+
+            /// <summary>Whether any turn reported usage.</summary>
+            internal bool Reported => _reported;
 
             internal void Add(UsageDetails? reported, TokenUsage turn)
             {

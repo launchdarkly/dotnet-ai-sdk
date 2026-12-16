@@ -338,17 +338,38 @@ namespace LaunchDarkly.AI.Server.Internal
 
         /// <summary>
         /// Records <paramref name="error"/> on a tool span as <see cref="RecordError"/> does, and adds
-        /// <c>error.type</c> <c>tool_error</c> beside the status and the exception. A cancellation gets
-        /// no <c>error.type</c>: it says the run was stopped, not that the call failed.
+        /// <c>error.type</c> <c>tool_error</c> beside the status and the exception, with
+        /// <c>http.response.status_code</c> when the error has one. A cancellation wins over
+        /// <c>tool_error</c>: the span gets <c>error.type</c> <c>cancelled</c> and
+        /// <c>launchdarkly.run.cancelled</c>, as every span the cancel ends does.
         /// </summary>
         /// <param name="activity">The <c>execute_tool</c> span.</param>
         /// <param name="error">The exception that ended the call.</param>
         internal static void RecordToolError(Activity? activity, Exception error)
         {
+            if (activity == null)
+            {
+                return;
+            }
+
+            if (RunFailure.IsCancellation(error))
+            {
+                RunFailure.Record(activity, error);
+                return;
+            }
+
             RecordError(activity, error);
-            if (activity != null && error is not OperationCanceledException)
+            try
             {
                 activity.SetTag("error.type", ToolErrorType);
+                if (RunFailure.StatusCode(error) is int status)
+                {
+                    activity.SetTag("http.response.status_code", status);
+                }
+            }
+            catch (Exception e)
+            {
+                SdkLog.Logger.Debug("Could not label a failed tool span: {0}", e.Message);
             }
         }
 
