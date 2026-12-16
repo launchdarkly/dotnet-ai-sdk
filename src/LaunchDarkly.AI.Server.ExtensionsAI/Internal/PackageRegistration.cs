@@ -11,6 +11,9 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
         /// <summary>The helper-usage ID of <see cref="ChatClientMessages"/>.</summary>
         internal const string ChatClientMessagesUsage = "extensionsai-messages.chatClientMessages";
 
+        /// <summary>The helper-usage ID of <see cref="ChatClientResolver.ResolveChatOptionsAsync"/>.</summary>
+        internal const string ResolveChatOptionsUsage = "extensionsai-messages.resolveChatOptions";
+
         /// <summary>
         /// Registers the package with the core SDK, which reports it once per client. Repeat calls are
         /// harmless.

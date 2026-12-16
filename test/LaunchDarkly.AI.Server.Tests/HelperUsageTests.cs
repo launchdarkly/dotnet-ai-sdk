@@ -48,6 +48,16 @@ namespace LaunchDarkly.AI.Server.Tests
                     case "LdAi.InspectConfigAsync":
                         await LdAi.InspectConfigAsync(Fixtures.ConfigKey, Fixtures.UserContext);
                         break;
+                    case "LdAi.ResolvePromptAsync":
+                        var resolved = await LdAi.ResolvePromptAsync(new ResolvePromptArgs
+                        {
+                            Key = Fixtures.ConfigKey,
+                            Context = Fixtures.UserContext,
+                            LinkedVariation = "v1",
+                            Prompt = new Prompt("Be helpful."),
+                        });
+                        await resolved.TrackAsync(_ => Task.FromResult("ok"));
+                        break;
                     default:
                         throw new Xunit.Sdk.XunitException($"No call is defined for usage-table row {name}.");
                 }

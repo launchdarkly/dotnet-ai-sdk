@@ -147,6 +147,28 @@ else
 }
 ```
 
+Keep a prompt in code and call your provider yourself, with LaunchDarkly deciding per request what runs. `ResolvePromptAsync` returns your own prompt, model and parameters when the linked variation (`LinkedVariation`) is served and code-owned, another variation's when one is served (including the linked variation once LaunchDarkly owns it: `_ldMeta.managedInCode` is `false`, for example after `ldcli sync prompts detach`), and your own values, untracked, when the config is off, missing, unreachable or invalid. `TrackAsync` brackets the provider call as one tracked run. The SDK knows no provider's response type, so pass `describe` to read the response's token counts and text: without it the run tracks its duration and success but no tokens, and logs that once at debug. A served variation that defines no prompt (no messages, and empty or missing instructions, as with classifiers only) keeps your prompt, and its model and parameters still apply. A call that throws ends the run at once as a failure, never a success: the root and `chat` spans get `error.type` (the exception's type name) and `http.response.status_code` when the exception has one, and an `OperationCanceledException` is `cancelled`, with `launchdarkly.run.cancelled = true`. For an `IChatClient`, `ChatClientResolver.ResolveChatOptionsAsync` in `LaunchDarkly.AI.Server.ExtensionsAI` does the same with your `ChatOptions`.
+
+<!-- snippet: resolve-prompt -->
+```csharp
+// The app's own prompt and model, linked to an AI Config with ldcli. The app calls its provider itself.
+var resolved = await LdAi.ResolvePromptAsync(new ResolvePromptArgs
+{
+    Key = "my-ai-config",
+    Context = Context.New("user-123"),
+    LinkedVariation = "code",
+    Prompt = new Prompt("You answer questions about feature flags."),
+    Model = "gpt-4o-mini",
+});
+
+// TrackAsync brackets the provider call: one tracked run on the served variation.
+// The second argument reads the response's token counts and text; without it no tokens are tracked.
+var answer = await resolved.TrackAsync(
+    _ => callProvider(resolved.Prompt.Text!, resolved.Model!, question),
+    result => new TrackedOutput { Text = result.Text, Usage = new TokenUsage { Input = result.Input, Output = result.Output } },
+    input: question);
+```
+
 The [examples](https://github.com/launchdarkly/dotnet-ai-sdk/tree/main/examples) run these end to end.
 
 ## Environment variables
@@ -187,7 +209,7 @@ All public types are in the `LaunchDarkly.AI.Server` namespace. The XML document
 | `Usage` | `TokenUsage` | `Input`, `Output`, `Total` and, when the provider reports cache tokens, `InputDetails`. |
 | `TrackData` | `TrackData` | The config key, variation key, version, model and provider names and the run ID that the events and spans carry. |
 
-It throws `AiConfigNotFoundException` when the flag has no variation for the context (the key does not exist, or evaluation fell back to the default), `AiConfigDisabledException` when the variation is not enabled, `NoHandlerException` when no handler serves it, and `LdAiException` for an invalid variation. A handler's own exception is tracked as an error and rethrown. Every SDK exception derives from `LdAiException`.
+It throws `AiConfigNotFoundException` when the flag has no variation for the context (the key does not exist, or evaluation fell back to the default), `AiConfigDisabledException` when the variation is not enabled, `NoHandlerException` when no handler serves it, and `LdAiException` for an invalid variation. A handler's own exception is tracked as an error and rethrown unchanged, and so is a cancellation: an `OperationCanceledException` sends `$ld:ai:generation:error` and `$ld:ai:duration:total` once each and never a success. A failed or cancelled run then sends the token events for the usage the handler spent before it ended (the `IChatClient` handler reports the turns that finished), skipping counts of zero. Every SDK exception derives from `LdAiException`.
 
 **`InitOptions`**: `SdkKey`, `BaseUri`, `StreamUri`, `EventsUri`, `StartWaitTime` (default 10 seconds).
 

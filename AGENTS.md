@@ -11,9 +11,13 @@ Pre-1.0 beta for testing; APIs may change before 1.0. 0.x versions are released
 to NuGet as betas (none is published yet; until the first release, build from
 source or use a local `dotnet pack` feed). The 0.1.0 beta runs messages-mode AI
 Configs through an `IChatClient`, blocking (no streaming), with tools, history,
-structured output, tracking and spans. Agent mode, streaming, graphs, judges and
-the OpenTelemetry setup package are not in .NET yet. The README's "What works so
-far" is the user-facing list.
+structured output, tracking and spans. Agent mode, streaming, graphs, judges,
+shadows and the OpenTelemetry setup package are not in .NET yet. The README's
+"What works so far" is the user-facing list.
+
+**In progress:** code-defined prompts (`LdAi.ResolvePromptAsync`,
+`ChatClientResolver.ResolveChatOptionsAsync`) for apps that call their provider
+themselves. They aren't in a release yet, and their behavior may change.
 
 ## Packages
 
@@ -48,7 +52,7 @@ HandlerResult   { object? Output; IReadOnlyDictionary<string, object?>? Usage }
 - **`ProvidesFor` is required.** It is the `(provider, mode)` pair the handler serves: a provider name compared exactly, or `ProvidesFor.Wildcard` (`"*"`), and `HandlerModes.Messages` or `HandlerModes.Agent`. A wildcard may list the providers it serves (`CreateHandlerOptions.Providers`).
 - **Selection** (`Config.cs`, `HandlerSelection`): the variation's mode and each handler's mode are normalized the same way (`agent`, else `messages`), as the registry does for handler identity; the exact provider wins, then the wildcard with the shortest list holding the provider (the earlier one on a tie), then the first unscoped wildcard; otherwise `NoHandlerException`.
 - **The four parameters:** `Config` is the evaluated variation; `UserInput` the caller's input; `ToolHandlers` only the tools the variation attaches, already wrapped to track each call; `Variables` the caller's variables plus `ldContext` and the SDK's tracking entries, which the span helpers read. `History` is the prior turns.
-- **The result:** `Output` is the model's text (or a parsed object); `Usage` is the provider's raw token counts in a spelling `UsageParser` knows (`input_tokens` or `inputTokens`, `output_tokens` or `outputTokens`, and the cache-token keys). The core tracks duration, success or error and usage around the call: a handler never tracks them itself. A handler's exception is tracked as an error and rethrown.
+- **The result:** `Output` is the model's text (or a parsed object); `Usage` is the provider's raw token counts in a spelling `UsageParser` knows (`input_tokens` or `inputTokens`, `output_tokens` or `outputTokens`, and the cache-token keys). The core tracks duration, success or error and usage around the call: a handler never tracks them itself. A handler's exception, cancellation included, is tracked as an error and rethrown. A handler that spent tokens before it failed reports them to the spent-usage sink the core puts in its variables (internal for now, used by the `IChatClient` handler), and the core sends them after the error and duration events.
 - **Spans:** a handler writes its `invoke_agent` / `chat` / `execute_tool` spans with the shared helpers in `Internal/Telemetry.cs`, so every handler writes the same names and attributes.
 
 <!-- snippet: custom-handler -->

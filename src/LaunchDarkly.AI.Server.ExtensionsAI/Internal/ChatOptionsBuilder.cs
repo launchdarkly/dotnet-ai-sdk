@@ -41,18 +41,7 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
         internal static ChatOptions Build(AiConfig config, string modelId, IReadOnlyList<AITool> tools)
         {
             var options = new ChatOptions { ModelId = modelId };
-            var parameters = config.Model.Parameters;
-            if (parameters != null)
-            {
-                options.Temperature = Float(parameters, "temperature");
-                options.MaxOutputTokens = Int(parameters, "max_tokens");
-                options.TopP = Float(parameters, "top_p");
-                options.TopK = Int(parameters, "top_k");
-                options.FrequencyPenalty = Float(parameters, "frequency_penalty");
-                options.PresencePenalty = Float(parameters, "presence_penalty");
-                options.Seed = Long(parameters, "seed");
-                options.StopSequences = Stops(parameters, "stop_sequences") ?? Stops(parameters, "stop");
-            }
+            ApplyParameters(options, config.Model.Parameters);
 
             if (tools.Count > 0)
             {
@@ -65,6 +54,34 @@ namespace LaunchDarkly.AI.Server.ExtensionsAI.Internal
             }
 
             return options;
+        }
+
+        /// <summary>
+        /// Sets each forwarded parameter that <paramref name="parameters"/> holds with a usable value,
+        /// and leaves every other property of <paramref name="options"/> as it is, so a variation's
+        /// parameters merge field by field over options the caller already set.
+        /// </summary>
+        /// <param name="options">The options to set.</param>
+        /// <param name="parameters">The variation's <c>model.parameters</c>, or <see langword="null"/>.</param>
+        internal static void ApplyParameters(ChatOptions options, IReadOnlyDictionary<string, JsonElement>? parameters)
+        {
+            if (parameters == null)
+            {
+                return;
+            }
+
+            options.Temperature = Float(parameters, "temperature") ?? options.Temperature;
+            options.MaxOutputTokens = Int(parameters, "max_tokens") ?? options.MaxOutputTokens;
+            options.TopP = Float(parameters, "top_p") ?? options.TopP;
+            options.TopK = Int(parameters, "top_k") ?? options.TopK;
+            options.FrequencyPenalty = Float(parameters, "frequency_penalty") ?? options.FrequencyPenalty;
+            options.PresencePenalty = Float(parameters, "presence_penalty") ?? options.PresencePenalty;
+            options.Seed = Long(parameters, "seed") ?? options.Seed;
+            var stops = Stops(parameters, "stop_sequences") ?? Stops(parameters, "stop");
+            if (stops != null)
+            {
+                options.StopSequences = stops;
+            }
         }
 
         // A number that is not finite as a float (1e400, or 1e100 once narrowed) is dropped, like any

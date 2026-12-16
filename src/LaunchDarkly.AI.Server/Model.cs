@@ -229,6 +229,13 @@ namespace LaunchDarkly.AI.Server
 
         /// <summary>The pinned model config version, when present and an integer.</summary>
         public long? ModelVersion { get; init; }
+
+        /// <summary>
+        /// Whether a repository owns the variation (<c>_ldMeta.managedInCode</c>), when the value is a JSON
+        /// boolean; <see langword="null"/> when it is absent or not a boolean. Only <see langword="false"/>
+        /// means LaunchDarkly owns it: absent and non-boolean values are read as code-owned.
+        /// </summary>
+        public bool? ManagedInCode { get; init; }
     }
 
     /// <summary>

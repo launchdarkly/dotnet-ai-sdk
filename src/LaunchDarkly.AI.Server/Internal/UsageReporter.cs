@@ -22,6 +22,9 @@ namespace LaunchDarkly.AI.Server.Internal
         /// <summary>The usage ID of <c>InspectConfigAsync</c>.</summary>
         internal const string InspectConfig = "client.inspectConfig";
 
+        /// <summary>The usage ID of <c>ResolvePromptAsync</c>.</summary>
+        internal const string ResolvePrompt = "client.resolvePrompt";
+
         private static readonly object _lock = new object();
 
         // Held helpers in the order they were called, with the package each belongs to.

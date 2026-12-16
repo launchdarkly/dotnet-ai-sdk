@@ -91,6 +91,36 @@ var response = await ChatClientMessages.InvokeAsync(
     new ChatClientMessagesOptions { ChatClient = chatClient });
 ```
 
+### Code-defined prompts
+
+To get runtime control over a prompt you keep in code, pass your own `ChatOptions`, messages and `IChatClient` through `ChatClientResolver.ResolveChatOptionsAsync` (one call); without that call, prompts synced with `ldcli` get offline evaluations and visibility only. Your code's prompt is the default, and LaunchDarkly decides per request:
+
+- **The linked variation** (`LinkedVariation`, the key `ldcli sync prompts link` prints) is served and code-owned: your own content runs, tracked under that variation. When LaunchDarkly's copy differs, the root span carries `launchdarkly.code.drift = true` and the SDK logs it once per variation version.
+- **The linked variation is owned by LaunchDarkly** (`_ldMeta.managedInCode` is `false`, for example after `ldcli sync prompts detach`): LaunchDarkly's content is applied to a copy, as for another variation, with `Source` `variation`, and edits in LaunchDarkly reach production with no deploy. A missing or non-boolean `managedInCode` means code-owned. Ownership is read on every evaluation.
+- **Another variation** is served (a duplicate, a guarded rollout's candidate, an experiment arm): a copy of your options gets its instructions, model id, parameters and tool selection. A variation that defines no prompt (no messages, and empty or missing instructions, as with classifiers only) keeps your prompt and still applies its model id, parameters and tools. Your objects are never changed.
+- **The config is off, missing, unreachable or invalid**, or the variation is on another `Provider` than yours: your own objects come back, nothing is tracked, and the condition is logged once. There is no kill switch: check `LdAi.InspectConfigAsync` to stop the agent from LaunchDarkly.
+
+Call the returned `ChatClient`: each call, with `GetResponseAsync` or `GetStreamingResponseAsync`, is one run, tracked like `InvokeAsync` (duration, success or error, tokens, one run ID, spans), and the wrapped tools report each call when the client runs a tool loop. A call is one `chat` span, even when a tool loop inside your client (`UseFunctionInvocation()`) makes several model turns: the `execute_tool` spans sit under the run's root, not beside one `chat` span per turn as with `ChatClientHandler`. A tool call is tracked under the tool's name when it is a tool key of the served variation; another tool gets its span but no tool-call event. A streamed call takes its tokens from the streamed usage, and its tool calls are tracked as in a blocking call; time to first token is not recorded yet. A call that throws or is cancelled ends the run at once as a failure, never a success, with the tokens it reported before it ended; its spans carry `error.type` (the exception's type name, or `cancelled` with `launchdarkly.run.cancelled = true`) and `http.response.status_code` when the exception has one. A stream you stop reading before its end is cancelled too, and its spans also carry `launchdarkly.stream.abandoned = true`. A tool that fails on its own gets `error.type` `tool_error`; a cancelled one gets `cancelled`.
+
+<!-- snippet: resolve-chat-options -->
+```csharp
+// The app's own prompt, options and client, linked to an AI Config with ldcli.
+var options = new ChatOptions { ModelId = "gpt-4o-mini", Instructions = "You answer questions about feature flags." };
+var messages = new List<ChatMessage> { new ChatMessage(ChatRole.User, question) };
+
+// One call: LaunchDarkly decides per request what runs, and the returned client tracks it.
+var resolved = await ChatClientResolver.ResolveChatOptionsAsync(new ResolveChatOptionsArgs
+{
+    Key = "my-ai-config",
+    Context = Context.New("user-123"),
+    LinkedVariation = "code",
+    ChatClient = chatClient,
+    Options = options,
+    Messages = messages,
+});
+var response = await resolved.ChatClient.GetResponseAsync(resolved.Messages!, resolved.Options);
+```
+
 The [examples](https://github.com/launchdarkly/dotnet-ai-sdk/tree/main/examples) run this handler against a scripted `IChatClient`, with no network access.
 
 ## Environment variables
@@ -115,9 +145,11 @@ What a request sends:
 
 - **Messages:** the variation's `messages`, with its system-role messages joined into one system message, or its `instructions` as the system message when it has no messages; then the `history` (text only; system-role turns are dropped); then the user input. `{{...}}` placeholders in the variation are rendered from the `variables` and the context (`{{ldContext.key}}`).
 - **Options:** the model ID is the variation's `model.name` (with the cross-region inference prefix from `model.region` when `provider.name` is `Bedrock`). From `model.parameters`, by snake_case key: `temperature`, `max_tokens`, `top_p`, `top_k`, `frequency_penalty`, `presence_penalty`, `seed`, and `stop_sequences` or `stop`. Other keys are dropped. An `outputFormat` is sent as a JSON-schema response format.
-- **Tools:** each tool the variation attaches that has a `FunctionTool` under the same key. The model sees the tool under that key, as in the other LaunchDarkly AI SDKs; the tool's `name` field is not used. The handler runs the model's tool calls in a loop on `FunctionInvokingChatClient`, one at a time, until the model answers without a tool call. A tool's exception ends the run and is rethrown, and its `execute_tool` span gets `error.type` `tool_error` (not for a cancellation); a call to a tool that was not offered fails with `LdAiException`. A `NativeTool` is not offered (this handler has no built-in tools) and is skipped with one warning per tool key.
+- **Tools:** each tool the variation attaches that has a `FunctionTool` under the same key. The model sees the tool under that key, as in the other LaunchDarkly AI SDKs; the tool's `name` field is not used. The handler runs the model's tool calls in a loop on `FunctionInvokingChatClient`, one at a time, until the model answers without a tool call. A tool's exception ends the run and is rethrown, and its `execute_tool` span gets `error.type` `tool_error`, or `cancelled` with `launchdarkly.run.cancelled = true` when a cancellation ended it; a call to a tool that was not offered fails with `LdAiException`. A `NativeTool` is not offered (this handler has no built-in tools) and is skipped with one warning per tool key.
 
 The response is the text of the last model turn, with the usage summed over every turn.
+
+A request that throws or is cancelled ends the run at once as a failure, never a success. Every span the failure ends gets `error.type` (the exception's type name, or `cancelled` with `launchdarkly.run.cancelled = true` for an `OperationCanceledException`) and `http.response.status_code` when the exception has one, and the exception reaches the caller unchanged. The `invoke_agent` span keeps the usage of the turns that finished, and through `InvokeAsync` the run sends that usage as token events after its error and duration. Called directly, outside `InvokeAsync`, the handler labels its spans the same way and sends no events.
 
 ## Dependencies
 

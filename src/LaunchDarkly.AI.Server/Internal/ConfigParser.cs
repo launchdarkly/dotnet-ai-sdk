@@ -230,6 +230,10 @@ namespace LaunchDarkly.AI.Server.Internal
                 ModelVersion = meta.TryGetProperty("modelVersion", out var rawModelVersion)
                     ? CoerceModelVersion(rawModelVersion)
                     : null,
+                ManagedInCode = meta.TryGetProperty("managedInCode", out var managed) &&
+                    (managed.ValueKind == JsonValueKind.True || managed.ValueKind == JsonValueKind.False)
+                    ? managed.ValueKind == JsonValueKind.True
+                    : null,
             };
         }
 

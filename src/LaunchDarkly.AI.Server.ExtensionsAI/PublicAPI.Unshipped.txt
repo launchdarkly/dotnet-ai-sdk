@@ -25,8 +25,36 @@ LaunchDarkly.AI.Server.ExtensionsAI.ChatClientMessagesOptions.ToolHandlers.get -
 LaunchDarkly.AI.Server.ExtensionsAI.ChatClientMessagesOptions.ToolHandlers.init -> void
 LaunchDarkly.AI.Server.ExtensionsAI.ChatClientMessagesOptions.Variables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, object?>?
 LaunchDarkly.AI.Server.ExtensionsAI.ChatClientMessagesOptions.Variables.init -> void
+LaunchDarkly.AI.Server.ExtensionsAI.ChatClientResolver
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.CaptureContent.get -> bool?
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.CaptureContent.init -> void
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.ChatClient.get -> Microsoft.Extensions.AI.IChatClient?
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.ChatClient.init -> void
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.Context.get -> LaunchDarkly.Sdk.Context
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.Context.init -> void
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.Key.get -> string!
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.Key.init -> void
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.LinkedVariation.get -> string!
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.LinkedVariation.init -> void
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.Messages.get -> System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.AI.ChatMessage!>?
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.Messages.init -> void
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.Options.get -> Microsoft.Extensions.AI.ChatOptions?
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.Options.init -> void
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.Provider.get -> string?
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.Provider.init -> void
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.ResolveChatOptionsArgs() -> void
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.Variables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, object?>?
+LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs.Variables.init -> void
+LaunchDarkly.AI.Server.ExtensionsAI.ResolvedChatOptions
+LaunchDarkly.AI.Server.ExtensionsAI.ResolvedChatOptions.ChatClient.get -> Microsoft.Extensions.AI.IChatClient!
+LaunchDarkly.AI.Server.ExtensionsAI.ResolvedChatOptions.Messages.get -> System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.AI.ChatMessage!>?
+LaunchDarkly.AI.Server.ExtensionsAI.ResolvedChatOptions.Options.get -> Microsoft.Extensions.AI.ChatOptions?
+LaunchDarkly.AI.Server.ExtensionsAI.ResolvedChatOptions.Source.get -> string!
+LaunchDarkly.AI.Server.ExtensionsAI.ResolvedChatOptions.VariationKey.get -> string?
 static LaunchDarkly.AI.Server.ExtensionsAI.ChatClientHandler.Create(Microsoft.Extensions.AI.IChatClient! client) -> LaunchDarkly.AI.Server.ProviderHandler!
 static LaunchDarkly.AI.Server.ExtensionsAI.ChatClientHandler.Create(Microsoft.Extensions.AI.IChatClient! client, LaunchDarkly.AI.Server.ExtensionsAI.ChatClientHandlerOptions! options) -> LaunchDarkly.AI.Server.ProviderHandler!
 static LaunchDarkly.AI.Server.ExtensionsAI.ChatClientHandler.Create(System.Func<LaunchDarkly.AI.Server.AiConfig!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<Microsoft.Extensions.AI.IChatClient!>>! clientFactory) -> LaunchDarkly.AI.Server.ProviderHandler!
 static LaunchDarkly.AI.Server.ExtensionsAI.ChatClientHandler.Create(System.Func<LaunchDarkly.AI.Server.AiConfig!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<Microsoft.Extensions.AI.IChatClient!>>! clientFactory, LaunchDarkly.AI.Server.ExtensionsAI.ChatClientHandlerOptions! options) -> LaunchDarkly.AI.Server.ProviderHandler!
 static LaunchDarkly.AI.Server.ExtensionsAI.ChatClientMessages.InvokeAsync(string! configKey, string? userInput, LaunchDarkly.Sdk.Context context, LaunchDarkly.AI.Server.ExtensionsAI.ChatClientMessagesOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LaunchDarkly.AI.Server.ProviderResponse!>!
+static LaunchDarkly.AI.Server.ExtensionsAI.ChatClientResolver.ResolveChatOptionsAsync(LaunchDarkly.AI.Server.ExtensionsAI.ResolveChatOptionsArgs! args, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LaunchDarkly.AI.Server.ExtensionsAI.ResolvedChatOptions!>!
